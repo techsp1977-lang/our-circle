@@ -4,7 +4,7 @@
 import * as S from './store.js';
 import * as J from './jkey.js';
 import { esc, icon, sheet, toast, confirmBox } from './ui.js';
-import { today, addDays, weekday, longDate, dayOfYear, shortDate, parse } from './dates.js';
+import { today, addDays, weekday, longDate, dayOfYear, shortDate, parse, toISO, monthName } from './dates.js';
 
 export const TEMPLATES = {
   daily: { label: 'Daily Journal', sections: [{ title: 'How my day went' }, { title: "Three things I'm grateful for", list: 3 }] },
@@ -29,6 +29,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 export function mount(root, app, key, args) {
   if (key === 'book') return book(root, app);
   if (args[0] === 'past') return past(root, app);
+  if (args[0] === 'goals') return progress(root, app);
   return page(root, app, /^\d{4}-\d{2}-\d{2}$/.test(args[0] || '') ? args[0] : today());
 }
 
@@ -582,7 +583,7 @@ function goalsBlock(root, base, date, uid, key) {
     if (!box.isConnected) return;
     const active = goals.filter((g) => !g.archived).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     box.innerHTML = `
-      <div class="goals-head"><span class="sec-title">My goals</span><button class="linkish" data-goal="add">${icon('plus', 15)} Add goal</button></div>
+      <div class="goals-head"><span class="sec-title">My goals</span>${active.length ? `<a class="linkish" href="#/journal/goals">${icon('cal', 15)} Progress</a>` : ''}<button class="linkish" data-goal="add">${icon('plus', 15)} Add goal</button></div>
       ${active.length ? ['daily', 'weekly', 'monthly'].map((f) => {
         const gs = active.filter((g) => g.freq === f);
         if (!gs.length) return '';
@@ -629,4 +630,108 @@ function goalsBlock(root, base, date, uid, key) {
   box.addEventListener('change', onChange);
   const unsub = S.watchColl(`${base}/goals`, {}, async (rows) => { const g = await readGoals(rows); if (live) { goals = g; draw(); } });
   return () => { live = false; unsub(); };
+}
+
+// ───────── Goal progress: a week and a month at a glance ─────────
+// Week: each daily goal's seven days, and whether each weekly and monthly goal is done. Month: a calendar
+// shaded by how many daily goals were done each day (tap a day to open that page), plus each goal's total.
+// Only periods since a goal was added count, so a new goal doesn't start with misses.
+function progress(root, app) {
+  const uid = app.state.uid, base = `journals/${uid}`;
+  let view = (() => { try { return localStorage.getItem('oc-goal-view') || 'week'; } catch (e) { return 'week'; } })();
+  let at = today(), goals = [], key = null, live = true, unsub = () => {};
+  const since = (g) => (g.createdAt ? toISO(new Date(g.createdAt)) : '2000-01-01');
+  const counts = (g, p) => p >= periodKey(g.freq, since(g)); // this period is on or after the goal was added
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const t0 = today();
+
+  const weekHTML = (active) => {
+    const ws = periodKey('weekly', at), days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+    let hit = 0, all = 0;
+    const rows = active.map((g) => {
+      if (g.freq === 'daily') {
+        const cells = days.map((d, i) => { const future = d > t0, ok = !future && counts(g, d), on = !!g.done?.[d]; if (ok) { all++; if (on) hit++; }
+          return `<span class="gp-day ${on ? 'on' : ''} ${future || !counts(g, d) ? 'off' : ''} ${d === t0 ? 'now' : ''}" title="${esc(longDate(d))}"><small>${DOW[i]}</small><i>${on ? icon('check', 12) : ''}</i></span>`; }).join('');
+        const n = days.filter((d) => g.done?.[d]).length, sofar = days.filter((d) => d <= t0 && counts(g, d)).length;
+        return `<div class="gp-row"><div class="gp-name"><b>${esc(g.title)}</b><small>Daily · ${n} of ${sofar < 7 ? `${sofar} so far` : 7}</small></div><div class="gp-week">${cells}</div></div>`;
+      }
+      const p = periodKey(g.freq, ws === periodKey('weekly', t0) ? t0 : addDays(ws, 6)), on = !!g.done?.[p], ok = counts(g, p);
+      if (ok && g.freq === 'weekly') { all++; if (on) hit++; }
+      return `<div class="gp-row"><div class="gp-name"><b>${esc(g.title)}</b><small>${g.freq === 'weekly' ? 'This week' : monthName(p) + ' (monthly)'}</small></div>
+        <span class="gp-pill ${on ? 'on' : ''}">${on ? `${icon('check', 14)} Done` : ok ? 'Not yet' : 'New'}</span></div>`;
+    }).join('');
+    const label = `${shortDate(ws)} – ${shortDate(addDays(ws, 6))}`;
+    return { label, sum: all ? `${hit} of ${all} done · ${pct(hit, all)}%` : '', body: rows, step: 7 };
+  };
+
+  const monthHTML = (active) => {
+    const ym = at.slice(0, 7), first = `${ym}-01`, d0 = parse(first), n = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
+    const days = Array.from({ length: n }, (_, i) => addDays(first, i));
+    const daily = active.filter((g) => g.freq === 'daily');
+    let hit = 0, all = 0;
+    const cells = days.map((d) => {
+      const due = d <= t0 ? daily.filter((g) => counts(g, d)) : [], done = due.filter((g) => g.done?.[d]).length;
+      all += due.length; hit += done;
+      const level = due.length ? done / due.length : -1;
+      return `<a class="gp-cell ${d > t0 ? 'future' : ''} ${d === t0 ? 'now' : ''} ${level >= 0.6 ? 'dark' : ''}" href="#/journal/${d}" style="--lv:${level < 0 ? 0 : level}" aria-label="${esc(longDate(d))}${due.length ? `: ${done} of ${due.length} daily goals` : ''}"><span>${parse(d).getDate()}</span></a>`;
+    }).join('');
+    const pad = `<span class="gp-cell blank"></span>`.repeat(d0.getDay());
+    const rows = active.map((g) => {
+      if (g.freq === 'daily') {
+        const ds = days.filter((d) => d <= t0 && counts(g, d)), k = ds.filter((d) => g.done?.[d]).length;
+        return `<div class="gp-row"><div class="gp-name"><b>${esc(g.title)}</b><small>Daily · ${k} of ${ds.length} days</small></div><div class="gp-bar" aria-hidden="true"><i style="width:${pct(k, ds.length)}%"></i></div><b class="gp-pct">${pct(k, ds.length)}%</b></div>`;
+      }
+      if (g.freq === 'weekly') {
+        const weeks = []; for (let w = periodKey('weekly', first); w <= days[n - 1] && w <= t0; w = addDays(w, 7)) if (counts(g, w)) weeks.push(w);
+        const k = weeks.filter((w) => g.done?.[w]).length; all += weeks.length; hit += k;
+        return `<div class="gp-row"><div class="gp-name"><b>${esc(g.title)}</b><small>Weekly · ${k} of ${weeks.length} weeks</small></div><div class="gp-chips">${weeks.map((w) => `<span class="gp-pill sm ${g.done?.[w] ? 'on' : ''}" title="Week of ${esc(shortDate(w))}">${shortDate(w).replace(/^\w+ /, '')}</span>`).join('')}</div></div>`;
+      }
+      const on = !!g.done?.[ym], ok = counts(g, ym) && first <= t0; if (ok) { all++; if (on) hit++; }
+      return `<div class="gp-row"><div class="gp-name"><b>${esc(g.title)}</b><small>Monthly</small></div><span class="gp-pill ${on ? 'on' : ''}">${on ? `${icon('check', 14)} Done` : ok ? 'Not yet' : '—'}</span></div>`;
+    }).join('');
+    return { label: `${monthName(ym)} ${ym.slice(0, 4)}`, sum: all ? `${hit} of ${all} done · ${pct(hit, all)}%` : '',
+      body: `${daily.length ? `<div class="gp-cal"><div class="gp-dow">${DOW.map((x) => `<span>${x}</span>`).join('')}</div><div class="gp-grid">${pad}${cells}</div><p class="hint">Darker days: more of your daily goals done. Tap a day to open that page.</p></div>` : ''}${rows}`, month: true };
+  };
+
+  const draw = () => {
+    if (!live) return;
+    const active = goals.filter((g) => !g.archived).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const v = view === 'month' ? monthHTML(active) : weekHTML(active);
+    const isNow = view === 'month' ? at.slice(0, 7) === t0.slice(0, 7) : periodKey('weekly', at) === periodKey('weekly', t0);
+    root.innerHTML = `
+      <header class="top"><a class="icon-btn" href="#/journal" data-back="#/journal" aria-label="Back to journal">${icon('back')}</a><div class="grow"><h1 class="h1">Goal progress</h1><div class="muted small">${icon('lock', 12)} Private · only you</div></div></header>
+      <section class="block"><div class="seg gp-seg" role="radiogroup" aria-label="View" data-on="${view}">
+        <button type="button" role="radio" aria-checked="${view === 'week'}" data-gview="week">Week</button><button type="button" role="radio" aria-checked="${view === 'month'}" data-gview="month">Month</button></div></section>
+      <section class="block gp-nav"><button class="icon-btn sm" data-step="-1" aria-label="Earlier">${icon('back', 18)}</button>
+        <div class="gp-when"><b>${esc(v.label)}</b>${v.sum ? `<small>${esc(v.sum)}</small>` : ''}</div>
+        <button class="icon-btn sm" data-step="1" aria-label="Later" ${isNow ? 'disabled' : ''}>${icon('next', 18)}</button></section>
+      <section class="block card gp-card">${active.length ? v.body : '<p class="pad muted">No goals yet. Add one on your journal page.</p>'}</section>`;
+  };
+
+  root.addEventListener('click', (e) => {
+    const vb = e.target.closest('[data-gview]');
+    if (vb) { view = vb.dataset.gview; try { localStorage.setItem('oc-goal-view', view); } catch (er) {} draw(); return; }
+    const sb = e.target.closest('[data-step]');
+    if (sb && !sb.disabled) {
+      const k = Number(sb.dataset.step);
+      if (view === 'month') { const d = parse(at); at = toISO(new Date(d.getFullYear(), d.getMonth() + k, 1)); if (at > t0) at = t0; }
+      else { at = addDays(at, 7 * k); if (at > t0) at = t0; }
+      draw();
+    }
+  });
+  root.innerHTML = '<p class="pad muted">Loading…</p>';
+  journalKey(root, uid).then(({ key: k }) => {
+    if (!live) return;
+    key = k;
+    unsub = S.watchColl(`${base}/goals`, {}, async (rows) => {
+      goals = await Promise.all(rows.map(async (g) => {
+        if (!g.enc) return g;
+        if (!key) return { ...g, title: '(locked)' };
+        try { return { ...g, title: (await J.open(key, goalPath(uid, g.id), g.enc)).title }; } catch (er) { return { ...g, title: '(could not open)' }; }
+      }));
+      draw();
+    });
+  });
+  return { destroy: () => { live = false; unsub(); } };
 }

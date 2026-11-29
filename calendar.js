@@ -22,12 +22,12 @@ export function mount(root, app) {
   let others = []; // your other circles, for "Copy dates from another circle"
   const render = () => {
     const t = today(), st = app.state;
-    const months = byMonth(app, { months: 12, from: `${t.slice(0, 7)}-01` });
+    const months = byMonth(app, { months: 14, from: `${t.slice(0, 7)}-01` });
     const any = months.some((m) => m.items.length);
     root.innerHTML = `
       <header class="top"><div><div class="eyebrow">${esc(st.circle?.name || '')}</div><h1 class="display">Calendar</h1></div>
         <button class="btn sm" data-add>${icon('plus', 16)} Add</button></header>
-      <p class="hint pad-x">The next 12 months.</p>
+      <p class="hint pad-x">The next 14 months.</p>
       ${others.length ? `<p class="pad-x"><button class="linkish" data-copy style="text-align:left">${icon('plus', 16)} Copy dates from ${others.length === 1 ? esc(others[0].name) : 'another circle'}</button></p>` : ''}
       ${any ? months.filter(({ items }) => items.length).map(({ ym, items }) => `
         <section class="block year-month">
