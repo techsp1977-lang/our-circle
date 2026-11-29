@@ -22,10 +22,10 @@ export function mount(root, app) {
     const t = today();
 
     // Coming up: trips and family events
-    // The next three things coming up, of any kind (the Calendar tab has the full list). Today's big days
-    // already have their own card above, so they aren't repeated.
+    // Family events coming up (trips, reunions, graduations…) lead the page. Birthdays and anniversaries live on
+    // the Calendar tab. Today's big days already have their own card, so they aren't repeated.
     const shownToday = new Set(happeningToday(app).map((ev) => ev.id));
-    const next = upcoming(app, { days: 400 }).filter(({ ev }) => !shownToday.has(ev.id)).slice(0, 3);
+    const next = upcoming(app, { days: 400 }).filter(({ ev }) => !shownToday.has(ev.id) && !['birthday', 'anniversary'].includes(ev.type)).slice(0, 4);
     const setup = setupSteps(app);
     // Today's big days
     const todays = happeningToday(app).filter((ev) => !isCalendarType(ev) || ev.date === t);
@@ -43,6 +43,17 @@ export function mount(root, app) {
         </div>
       </header>
       ${planNotice(app)}
+      <section class="block">
+        <div class="row-head"><h2>Coming up</h2><button class="linkish" data-act="add-event">${icon('plus', 16)} Add event</button></div>
+        ${next.length ? `<div class="card list">${next.map(({ ev, occ }) => `
+          <button class="li" data-act="${canEdit(app, ev) ? 'edit-event' : 'noop'}" data-id="${esc(ev.id)}">
+            <span class="datechip ${occ.start === t ? 'gold' : isCalendarType(ev) ? 'trip' : ''}"><b>${monShort(occ.start)}</b><span>${ev.endDate && ev.endDate !== ev.date ? rangeText(ev).replace(/^[A-Za-z]+ /, '') : dayNum(occ.start)}</span></span>
+            <span class="li-main"><span class="li-title">${esc(isCalendarType(ev) ? ev.title : headline(app, ev, occ.start))}</span><span class="li-sub">${esc(typeOf(ev.type).label)}${ev.endDate ? ` · ${diffDays(ev.date, ev.endDate) + 1} days` : ''}</span></span>
+            <span class="li-when">${occ.start <= t ? 'Now' : esc(whenText(occ.start))}</span>
+          </button>`).join('')}</div>`
+        : `<button class="card empty-card" data-act="add-event">Add a trip, reunion or family event so everyone can see it.</button>`}
+        <p class="hint">Birthdays and anniversaries are on the <a href="#/calendar">Calendar</a>.</p>
+      </section>
       ${setup ? setupCard(setup) : ''}
       ${hasWords(app) ? familyWords(app, t, sayingShift) : ''}
       ${todays.length ? `<section class="block stack-sm">${todays.map((ev) => todayCard(app, ev)).join('')}</section>` : ''}
@@ -63,16 +74,6 @@ export function mount(root, app) {
         </div>
       </section>
       ${setup ? '' : pushCard()}
-      <section class="block">
-        <div class="row-head"><h2>Next up</h2><a class="linkish" href="#/calendar">See calendar</a></div>
-        ${next.length ? `<div class="card list">${next.map(({ ev, occ }) => `
-          <button class="li" data-act="${canEdit(app, ev) ? 'edit-event' : 'noop'}" data-id="${esc(ev.id)}">
-            <span class="datechip ${occ.start === t ? 'gold' : isCalendarType(ev) ? 'trip' : ''}"><b>${monShort(occ.start)}</b><span>${ev.endDate && ev.endDate !== ev.date ? rangeText(ev).replace(/^[A-Za-z]+ /, '') : dayNum(occ.start)}</span></span>
-            <span class="li-main"><span class="li-title">${esc(isCalendarType(ev) ? ev.title : headline(app, ev, occ.start))}</span><span class="li-sub">${esc(typeOf(ev.type).label)}${ev.endDate ? ` · ${diffDays(ev.date, ev.endDate) + 1} days` : ''}</span></span>
-            <span class="li-when">${occ.start <= t ? 'Now' : esc(whenText(occ.start))}</span>
-          </button>`).join('')}</div>`
-        : `<button class="card empty-card" data-act="add-event">Add a trip, reunion or family event so everyone can see it.</button>`}
-      </section>
       ${(() => { const m = new Date().getMonth(), y = new Date().getFullYear() - (m === 0 ? 1 : 0);
         return m === 11 || m === 0 ? `<section class="block"><button class="card yr-card" data-act="year">
           <span class="yr-card-ic" aria-hidden="true">🎬</span><span class="li-main"><span class="li-title">Watch our ${y}</span>
