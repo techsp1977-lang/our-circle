@@ -88,7 +88,11 @@ function albumFor(day, albums, used) {
 // ───────── the running order, sized to the length picked (1, 3 or 5 minutes) ─────────
 // Month by month: the big moments are announced in words where they happened in the year, each followed by
 // its album when there is one, and the other albums and days fill in around them.
-function plan(app, year, data, target) {
+// "Make a new mix" gives each video a different number; 0 is the standard mix. The same number always picks
+// the same photos, so what plays is exactly what gets saved.
+const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+function plan(app, year, data, target, mix = 0) {
+  const rand = mix ? rng(mix * 7919) : null;
   const c = app.state.circle || {};
   const photosTotal = data.albums.reduce((a, x) => a + x.photos.length, 0);
   const months = new Map();
@@ -111,7 +115,10 @@ function plan(app, year, data, target) {
   const room = Math.max(Math.min(photosTotal, data.albums.length), Math.floor(budget / perPhoto));
   const photosOf = (a, withTitle) => {
     const share = Math.max(1, Math.round((room * a.photos.length) / Math.max(1, photosTotal)));
-    const pick = a.photos.length <= share ? a.photos : Array.from({ length: share }, (_, i) => a.photos[Math.floor((i * a.photos.length) / share)]);
+    // Standard mix: evenly spread through the album. A new mix: a different random set, still in the order taken.
+    const pick = a.photos.length <= share ? a.photos : rand
+      ? a.photos.map((u, i) => [rand(), i]).sort((x, y) => x[0] - y[0]).slice(0, share).sort((x, y) => x[1] - y[1]).map(([, i]) => a.photos[i])
+      : Array.from({ length: share }, (_, i) => a.photos[Math.floor((i * a.photos.length) / share)]);
     return pick.map((url, i) => ({ kind: 'photo', dur: perPhoto, url, title: withTitle && i === 0 ? a.title : '', sub: withTitle && i === 0 ? new Date(a.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : '', n: i }));
   };
   const slides = [{ kind: 'intro', dur: 3.5, name: c.name || 'Our family', year }];
@@ -126,7 +133,7 @@ function plan(app, year, data, target) {
       // The announcement, with its album's first photo behind the words, then the album (titled quietly, since
       // the announcement already said what it is).
       const pics = it.album ? photosOf(it.album, false) : [];
-      slides.push({ ...it, kind: 'big', dur: bigDur, bgUrl: it.album?.photos[0] || null });
+      slides.push({ ...it, kind: 'big', dur: bigDur, bgUrl: (rand && pics.length ? pics[Math.floor(rand() * pics.length)].url : it.album?.photos[0]) || null });
       if (pics.length) { pics[0].title = it.album.title; pics[0].sub = ''; slides.push(...pics); }
     });
   });
@@ -502,6 +509,7 @@ export async function openYearVideo(app) {
     <div class="yr-opts">
       ${seg('Length', LENGTHS.map((v) => [v, `${v / 60} min`]), length)}
       ${seg('Shape', [['tv', 'TV'], ['phone', 'Phone']], wide ? 'tv' : 'phone')}
+      <button type="button" class="yr-songbtn" data-mix>${icon('refresh', 15)} <span>Make a new mix</span></button>
       <label class="yr-songbtn" for="yr-song">♪ <span>Use your own song</span><input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" id="yr-song" class="sr"></label>
     </div>
     <div class="yr-stage"><canvas aria-label="Year in review video"></canvas><p class="yr-status" aria-live="polite"></p></div>
@@ -511,8 +519,17 @@ export async function openYearVideo(app) {
       <button class="btn ghost" data-full>${icon('expand', 16)} Full screen</button>
       <button class="btn" data-save>${icon('download', 16)} Save video</button>
     </div>
+    <div class="yr-ready" hidden>
+      <b>Your video is ready</b>
+      <div class="yr-ready-btns">
+        <button class="btn" data-out="share">${icon('download', 16)} <span>Save to Photos</span></button>
+        <button class="btn ghost" data-out="download">${icon('download', 16)} Download</button>
+        <button class="btn ghost" data-out="album">${icon('album', 16)} Put in family album</button>
+      </div>
+      <p class="yr-ready-note"></p>
+    </div>
     <details class="yr-help"><summary>Watch it on your TV</summary>
-      <p><b>Best: save it first.</b> Tap Save video, then on iPhone choose <b>Save Video</b> to put it in Photos. Open it in Photos, tap the AirPlay icon and pick your Apple TV or AirPlay TV. It plays smoothly at full quality, and anyone in the room can watch it again later.</p>
+      <p><b>Best: save it first.</b> Tap Save video and wait for it to record, then tap <b>Save to Photos</b> and choose <b>Save Video</b>. Open it in Photos, tap the AirPlay icon and pick your Apple TV or AirPlay TV. It plays smoothly at full quality, and anyone in the room can watch it again later.</p>
       <p><b>Play it straight from here:</b> on iPhone, open Control Center, tap <b>Screen Mirroring</b> and pick your TV, then turn your phone sideways and tap Full screen or Play. On Android, use <b>Cast</b> or <b>Smart View</b> from the quick settings. On a computer, plug into the TV or use Chrome's <b>Cast</b>, then Full screen.</p>
       <p>Anyone in the family can make and play this video. Pick <b>TV</b> for a television and <b>Phone</b> for a video to text.</p>
     </details>
@@ -522,18 +539,20 @@ export async function openYearVideo(app) {
   const playBtn = wrap.querySelector('[data-play]'), saveBtn = wrap.querySelector('[data-save]'), fullBtn = wrap.querySelector('[data-full]');
   const overBtn = wrap.querySelector('[data-over]');
   let show = null, raf = 0, ac = null, recording = null, alive = true, nowT = 0;
-  let playing = false, paused = false, t0 = 0, tick = () => {}; // playing: started and not finished; paused: on hold
+  let playing = false, paused = false, t0 = 0, tick = () => {};
+  let mix = 0, made = null; // made: the finished video file for the current settings, kept so it can be saved several ways // playing: started and not finished; paused: on hold
   const env = { tint, imgs: new Map(), still, clock: 0, tainted: false };
   const years_ = new Map(); // what happened, per year (fetched once)
 
   const prepare = async () => {
     cancelAnimationFrame(raf); stopMusic?.(); stopMusic = null; playing = paused = false; nowT = 0; ac?.resume?.(); buttons(); playBtn.disabled = saveBtn.disabled = true;
+    setMade(null);
     setShape(wide); canvas.width = W; canvas.height = H; canvas.style.aspectRatio = `${W} / ${H}`;
     wrap.querySelector('.yr').classList.toggle('wide', wide);
     status.textContent = 'Gathering your year…';
     if (!years_.has(year)) years_.set(year, await gather(app, year));
     const data = years_.get(year);
-    show = plan(app, year, data, length);
+    show = plan(app, year, data, length, mix);
     const urls = [...new Set([...show.slides.filter((s) => s.kind === 'photo').map((s) => s.url), ...show.slides.map((s) => s.bgUrl).filter(Boolean), ...Object.values(st.members).map((m) => m.photo && safeUrl(m.photo)).filter(Boolean)])].filter((u) => !env.imgs.has(u));
     let done = 0;
     await Promise.all(urls.map(async (u) => { const img = await loadImg(u, env); if (img) env.imgs.set(u, img); status.textContent = `Getting photos ready… ${++done} of ${urls.length}`; }));
@@ -594,6 +613,7 @@ export async function openYearVideo(app) {
   playBtn.addEventListener('click', () => { if (recording) return; togglePlay(); });
   overBtn.addEventListener('click', () => { if (recording) return; if (paused) ac?.resume?.(); play(); });
   saveBtn.addEventListener('click', async () => {
+    if (made) { showReady(); return; } // already made with these settings: no need to record again
     if (env.tainted || !canvas.captureStream || !window.MediaRecorder) { toast("This phone can't save the video. You can still play it.", 6000); return; }
     const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
     const mime = types.find((t) => MediaRecorder.isTypeSupported(t));
@@ -616,10 +636,72 @@ export async function openYearVideo(app) {
     lock?.release?.(); recording = null; saveBtn.disabled = playBtn.disabled = false;
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
     const file = new File(chunks, `${(st.circle?.name || 'Our family').replace(/[^\w ]+/g, '').trim()} ${year}.${ext}`, { type: mime.split(';')[0] });
-    status.textContent = 'Your video is ready.';
-    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: `Our ${year}` }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    if (!alive) return;
+    setMade(file);
+    showReady();
+  });
+
+  // ───────── the finished video: save to Photos, download, or put it in the family album ─────────
+  // Each needs its own tap (iPhones only open the Share sheet straight from a tap), so the choices wait here.
+  const ready = wrap.querySelector('.yr-ready'), readyNote = wrap.querySelector('.yr-ready-note');
+  const canShareFile = (f) => { try { return !!navigator.canShare?.({ files: [f] }); } catch (e) { return false; } };
+  const setMade = (f) => { made = f; ready.hidden = true; readyNote.textContent = ''; };
+  const showReady = () => {
+    if (!made) return;
+    const mb = Math.max(1, Math.round(made.size / 1048576));
+    status.textContent = `Your video is ready (${mb} MB).`;
+    const share = ready.querySelector('[data-out="share"]');
+    share.hidden = !canShareFile(made);
+    share.querySelector('span').textContent = /iPhone|iPad/.test(navigator.userAgent) ? 'Save to Photos' : 'Share';
+    ready.hidden = false;
+    ready.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  ready.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-out]'); if (!b || !made) return;
+    const out = b.dataset.out;
+    if (out === 'share') {
+      try { await navigator.share({ files: [made], title: `Our ${year}` }); readyNote.textContent = /iPhone|iPad/.test(navigator.userAgent) ? 'Tip: in that menu, "Save Video" puts it in your Photos.' : ''; }
+      catch (er) { if (er.name !== 'AbortError') readyNote.textContent = "That didn't open. Try Download instead."; }
+    } else if (out === 'download') {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(made); a.download = made.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      readyNote.textContent = /iPhone|iPad/.test(navigator.userAgent) ? 'Saved to your Downloads in the Files app.' : 'Saved to your Downloads folder.';
+    } else if (out === 'album') await toAlbum(b);
+  });
+  readyNote.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-open-album]'); if (!a) return;
+    e.preventDefault(); teardown(); app.go(a.getAttribute('href'));
+  });
+  // One album per year holds the latest video: a new one replaces the old (when you made it, or you're an owner).
+  const toAlbum = async (b) => {
+    if (st.circle?.paused) { readyNote.textContent = 'New uploads are paused for this family right now, so the video can\'t be added. You can still save or download it.'; return; }
+    const title = `Our ${year} video`;
+    const old = (await S.getColl(app.path('album')).catch(() => [])).find((a) => a.yearVideo === year);
+    const mine = old && (old.by === st.me || app.isAdmin());
+    if (old && mine && !confirm(`Replace the video in the "${old.title || title}" album with this new one?`)) return;
+    b.disabled = true;
+    const file = made, path = app.path(`media/${S.newId()}_${file.name.replace(/[^\w.\-]+/g, '_').slice(-80)}`);
+    try {
+      const url = await S.upload(path, file, (p) => { readyNote.textContent = `Uploading to the family album… ${Math.round(p * 100)}%`; }, { by: st.uid });
+      const media = [{ url, type: file.type, name: file.name, size: file.size }];
+      const id = await S.add(app.path('album'), { title, caption: '', by: st.me, at: Date.now(), media, yearVideo: year, videoPath: path });
+      if (old && mine) { // take the old one away, file and all
+        await S.del(app.path('album/' + old.id)).catch(() => {});
+        if (old.videoPath) await S.removeFile(old.videoPath).catch(() => {});
+      }
+      readyNote.innerHTML = `Added to the family album <b>${esc(title)}</b>${old && mine ? ', replacing the old video' : ''}. <a href="#/album/${encodeURIComponent(id)}" data-open-album>Open it</a>`;
+    } catch (er) { console.warn(er); readyNote.textContent = "The upload didn't finish. Check your connection and try again."; }
+    b.disabled = false;
+  };
+  wrap.querySelector('[data-mix]').addEventListener('click', () => {
+    if (recording) return;
+    const before = (show?.slides || []).map((x) => x.url || x.bgUrl || '').join('|');
+    mix = (mix + 1) % 1000 || 1;
+    prepare().then(() => {
+      if (!alive) return;
+      const same = show.slides.map((x) => x.url || x.bgUrl || '').join('|') === before;
+      status.textContent = (same ? `Every photo from ${year} already fits in this video, so a new mix looks the same. Pick a longer video or share more albums for more variety. ` : 'New mix: different photos from each album. ') + status.textContent;
+    });
   });
   wrap.querySelector('#yr-year').addEventListener('change', (e) => { year = Number(e.target.value); prepare(); });
   // Picking a style plays a few seconds of it, so it can be heard before the video starts.
@@ -628,7 +710,7 @@ export async function openYearVideo(app) {
     const opts = [...Object.entries(STYLES).map(([k, v]) => [k, '♪ ' + v.label])];
     if (song) opts.push(['own', `♪ ${song.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 28)}`]);
     opts.push(['off', 'No music']);
-    wrap.querySelector('.yr-songbtn span').textContent = song ? 'Change your song' : 'Use your own song';
+    wrap.querySelector('label.yr-songbtn span').textContent = song ? 'Change your song' : 'Use your own song';
     musicSel.innerHTML = opts.map(([k, l]) => `<option value="${k}" ${k === style ? 'selected' : ''}>${esc(l)}</option>`).join('');
   };
   const audio = () => { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); return ac; };
@@ -641,7 +723,7 @@ export async function openYearVideo(app) {
   };
   // Picking a style plays a few seconds of it, so it can be heard before the video starts.
   musicSel.addEventListener('change', () => {
-    style = musicSel.value; keep('oc-yr-music', style); preview();
+    style = musicSel.value; keep('oc-yr-music', style); setMade(null); preview();
   });
   // The song picker opens from a real tap on the button (a label for the file input): iPhones only allow that.
   songInput.addEventListener('click', () => { audio(); songInput.value = ''; });
@@ -650,7 +732,7 @@ export async function openYearVideo(app) {
     try {
       const data = await f.arrayBuffer();
       const buf = await audio().decodeAudioData(data.slice(0));
-      song = { name: f.name, data, buf }; style = 'own'; keep('oc-yr-music', style); fillMusic(); preview();
+      song = { name: f.name, data, buf }; style = 'own'; keep('oc-yr-music', style); fillMusic(); setMade(null); preview();
       keepSong(f);
       toast(`${f.name.replace(/\.[a-z0-9]+$/i, '')} will play with the video.`, 3500);
     } catch (e) { toast("That file can't be played here. Try an MP3 or M4A song file.", 6000); }

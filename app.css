@@ -900,6 +900,17 @@ body.switching #main { opacity: 0.45; pointer-events: none; transition: opacity 
 .yr-fullbar [hidden] { display: none; }
 .yr-songbtn { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: var(--text-footnote); font-weight: 600; cursor: pointer; }
 .yr-songbtn:focus-within { box-shadow: var(--focus-ring); }
+button.yr-songbtn { border: 0; font-family: inherit; }
+/* The finished video: save to Photos, download, or put it in the family album. */
+.yr-ready { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 18px; background: rgba(255, 255, 255, 0.1); text-align: center; }
+.yr-ready[hidden], .yr-ready [hidden] { display: none; }
+.yr-ready-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.yr-ready-btns .btn { flex: 1 1 40%; min-width: 0; white-space: nowrap; padding: 0 10px; }
+.yr-ready-btns .btn:first-child { flex-basis: 100%; }
+.yr-ready-btns .btn.ghost { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.yr-ready-note { margin: 0; font-size: var(--text-footnote); color: rgba(255, 255, 255, 0.8); }
+.yr-ready-note:empty { display: none; }
+.yr-ready-note a { color: #fff; font-weight: 600; }
 .nudge-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .nudge-row { display: flex; gap: var(--space-3); align-items: flex-start; flex: 1; min-width: 0; cursor: pointer; }
 .nudge-row > span { flex: 1; min-width: 0; }
