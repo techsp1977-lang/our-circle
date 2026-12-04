@@ -29,6 +29,7 @@ export const auth = {
   signIn: (e, p) => impl.signIn(e, p),
   signUp: (e, p) => impl.signUp(e, p),
   google: () => impl.google(),
+  googleError: () => impl.googleError?.() || Promise.resolve(null),
   reset: (e) => impl.reset(e),
   // Anything registered in beforeSignOut runs first, while still signed in (e.g. stop this phone's notifications).
   signOut: async () => {
@@ -62,6 +63,7 @@ export const removeFile = (path) => impl.removeFile(path);
 export const demo = () => impl.demo || null;
 
 // ───────────────────────── Firebase ─────────────────────────
+const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
 async function firebaseImpl() {
   const [{ initializeApp }, A, F, S] = await Promise.all([
     import(FB + 'firebase-app.js'),
@@ -97,7 +99,12 @@ async function firebaseImpl() {
     email: () => a.currentUser?.email || '',
     signIn: (e, p) => A.signInWithEmailAndPassword(a, e, p),
     signUp: (e, p) => A.createUserWithEmailAndPassword(a, e, p),
-    google: () => A.signInWithPopup(a, new A.GoogleAuthProvider()),
+    // Google: in a browser tab the page goes to Google and comes back (Safari cuts off a separate Google window from
+    // the page, so a popup never reports back). The Home Screen app keeps the popup, so it doesn't leave the app.
+    google: () => (FIREBASE.authDomain === location.hostname && !standalone()
+      ? A.signInWithRedirect(a, new A.GoogleAuthProvider()) : A.signInWithPopup(a, new A.GoogleAuthProvider())),
+    // A Google sign-in that came back with a problem (null if none, or no Google sign-in just happened).
+    googleError: () => A.getRedirectResult(a).then(() => null, (e) => e),
     reset: (e) => A.sendPasswordResetEmail(a, e),
     // Sign out, then wipe the family data this browser saved for offline use (chats, journal pages),
     // so the next person on a shared phone or computer can't dig it out. Reloads to start clean.

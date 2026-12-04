@@ -620,7 +620,13 @@ export async function start() {
     if (view?.destroy) view.destroy();
     view = null;
     Object.assign(state, { uid: user?.uid || null, ready: false, cid: null });
-    if (!user) { S.isDemo ? S.demo().switchTo('u_michael') : renderSignIn(); return; }
+    if (!user) {
+      if (S.isDemo) { S.demo().switchTo('u_michael'); return; }
+      renderSignIn();
+      // Back from Google without being signed in: say why.
+      S.auth.googleError().then((err) => { if (err && !S.auth.uid()) renderSignIn(friendlyAuth(err)); });
+      return;
+    }
     // Face ID lock for this phone, when it's turned on (My page → This phone).
     if (!(await lockGate(user.uid, () => S.auth.signOut()))) return;
     // If the database can't be reached (not created yet, or rules not published), say so instead of waiting forever.
