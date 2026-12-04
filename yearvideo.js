@@ -344,55 +344,106 @@ function drawSlide(ctx, s, t, env) {
 }
 
 // ───────── music (made here, so there's nothing to license) ─────────
-// Each style is a tempo, a chord progression and a few instruments built from simple tones. Notes are scheduled a
-// couple of seconds ahead while the video plays (not all at once), and everything stops when the video does.
+// Each style is an original tune: a melody over a chord progression, played on simple instruments built from
+// tones (piano, music box, flute, strings, guitar, organ), in a soft room echo. A style has two melody phrases
+// played A A B A, so it doesn't feel like one short loop. Notes are scheduled a couple of seconds ahead while the
+// video plays (not all at once), and everything stops when the video does. Pausing the video pauses the music.
 const N = (name) => { const i = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[name[0]] + (name[1] === '#' ? 1 : name[1] === 'b' ? -1 : 0); const oct = Number(name.slice(-1)); return 440 * Math.pow(2, (i + (oct - 4) * 12 - 9) / 12); };
-const CH = { C: ['C3', 'E3', 'G3', 'C4'], G: ['G2', 'B2', 'D3', 'G3'], Am: ['A2', 'C3', 'E3', 'A3'], F: ['F2', 'A2', 'C3', 'F3'], Em: ['E2', 'G2', 'B2', 'E3'], Dm: ['D3', 'F3', 'A3', 'D4'] };
+const CH = { C: ['C3', 'E3', 'G3', 'C4'], G: ['G2', 'B2', 'D3', 'G3'], Am: ['A2', 'C3', 'E3', 'A3'], F: ['F2', 'A2', 'C3', 'F3'], Em: ['E2', 'G2', 'B2', 'E3'], Dm: ['D3', 'F3', 'A3', 'D4'], D: ['D3', 'F#3', 'A3', 'D4'] };
+// A melody bar is a list of [note, beats]; '' is a rest.
+const M = (s) => s.trim().split(/\s*\|\s*/).map((bar) => bar.split(/\s+/).map((x) => { const [n, b] = x.split(':'); return [n === '-' ? '' : n, Number(b)]; }));
 export const STYLES = {
-  calm: { level: 2.3, label: 'Calm', bpm: 60, beats: 4, prog: ['C', 'G', 'Am', 'F'], pad: ['sine', 'triangle'], padGain: 0.07, bell: 1, echo: 0 },
-  upbeat: { level: 0.85, label: 'Upbeat', bpm: 112, beats: 4, prog: ['C', 'Am', 'F', 'G'], pad: ['triangle'], padGain: 0.035, bass: 2, arp: 2, arpWave: 'square', drums: 'pop', echo: 0 },
-  fast: { level: 0.55, label: 'Fast', bpm: 140, beats: 4, prog: ['Am', 'F', 'C', 'G'], pad: ['sawtooth'], padGain: 0.018, bass: 4, arp: 4, arpWave: 'square', drums: 'drive', echo: 0 },
-  spiritual: { level: 1.6, label: 'Spiritual', bpm: 52, beats: 4, prog: ['C', 'F', 'C', 'G', 'Am', 'F', 'G', 'C'], organ: true, padGain: 0.05, bell: 0.5, echo: 0.42 },
-  nostalgic: { level: 2.8, label: 'Nostalgic', bpm: 76, beats: 4, prog: ['Am', 'F', 'C', 'G'], pad: ['sine'], padGain: 0.03, piano: true, echo: 0.3 },
+  piano: { label: 'Gentle piano', bpm: 72, beats: 4, prog: ['C', 'G', 'Am', 'F', 'C', 'G', 'F', 'C'], lead: 'piano', comp: 'broken', rev: 0.35, level: 0.5,
+    tunes: [M('E5:1.5 D5:.5 C5:1 G4:1 | D5:2 B4:1 G4:1 | C5:1.5 B4:.5 A4:1 E5:1 | F5:2 E5:1 C5:1 | E5:1 G5:1 E5:1 C5:1 | D5:1.5 E5:.5 D5:1 B4:1 | A4:1 C5:1 F5:1 E5:.5 D5:.5 | C5:3 -:1'),
+      M('G5:1 E5:1 C5:1 E5:1 | D5:3 -:1 | E5:1 C5:1 A4:1 C5:1 | A4:3 -:1 | G4:1 C5:1 E5:1 G5:1 | F5:1 E5:1 D5:2 | C5:1 A4:1 D5:1 C5:.5 B4:.5 | C5:4')] },
+  musicbox: { label: 'Music box lullaby', bpm: 84, beats: 3, prog: ['C', 'F', 'C', 'G', 'C', 'F', 'G', 'C'], lead: 'box', comp: 'waltz', rev: 0.4, level: 0.71,
+    tunes: [M('G5:1 E5:1 G5:1 | A5:1.5 G5:.5 F5:1 | E5:1 C5:1 E5:1 | D5:3 | G5:1 E5:1 C6:1 | A5:1 F5:1 A5:1 | G5:1 D5:1 F5:1 | E5:1 C5:2'),
+      M('C5:1 E5:1 G5:1 | F5:2 A5:1 | G5:1.5 F5:.5 E5:1 | D5:2 -:1 | E5:1 D5:1 C5:1 | A4:1 C5:1 F5:1 | B4:1 D5:1 G5:1 | C5:3')] },
+  hopeful: { label: 'Hopeful', bpm: 92, beats: 4, prog: ['F', 'C', 'G', 'Am', 'F', 'C', 'G', 'G'], lead: 'flute', comp: 'strings', bass: 1, rev: 0.35, level: 1.48,
+    tunes: [M('A4:1 C5:1 F5:1.5 E5:.5 | E5:2 G4:1 C5:1 | D5:1 B4:1 D5:1 G5:1 | E5:3 -:1 | F5:1 E5:1 C5:1 A4:1 | G4:1 C5:1 E5:1 G5:1 | G5:1.5 F5:.5 D5:1 B4:1 | D5:4'),
+      M('C5:.5 D5:.5 F5:1 A5:2 | G5:1 E5:1 C5:2 | B4:1 D5:1 G5:1 F5:1 | E5:1 C5:1 A4:2 | A4:1 C5:1 F5:1 A5:1 | G5:2 E5:1 G5:1 | D5:1 G5:1 F5:1 D5:1 | G4:2 -:2')] },
+  celebrate: { label: 'Celebration', bpm: 120, beats: 4, prog: ['C', 'F', 'Am', 'G'], lead: 'piano', bell: true, comp: 'stabs', bass: 2, drums: true, rev: 0.2, level: 0.29,
+    tunes: [M('C5:.5 E5:.5 G5:1 E5:.5 G5:.5 C6:1 | A5:1 G5:.5 F5:.5 A5:1 C6:1 | E5:.5 A5:.5 C6:1 B5:.5 A5:.5 E5:1 | G5:1.5 F5:.5 D5:1 B4:1'),
+      M('G5:1 G5:.5 A5:.5 G5:1 E5:1 | F5:1 F5:.5 G5:.5 A5:2 | C6:1 B5:.5 A5:.5 E5:1 C5:1 | D5:1 B4:1 G4:1 -:1')] },
+  acoustic: { label: 'Acoustic guitar', bpm: 96, beats: 4, prog: ['G', 'Em', 'C', 'D'], lead: 'flute', comp: 'pluck', bass: 1, rev: 0.3, level: 0.82,
+    tunes: [M('B4:1 D5:1 G5:1 D5:1 | E5:1.5 D5:.5 B4:2 | C5:1 E5:1 G5:1.5 E5:.5 | F#5:2 D5:1 A4:1'),
+      M('G5:1 F#5:.5 E5:.5 D5:2 | B4:1 E5:1 G5:2 | E5:1 D5:1 C5:1 E5:1 | D5:3 -:1')] },
+  nostalgic: { label: 'Nostalgic', bpm: 76, beats: 4, prog: ['Am', 'F', 'C', 'G'], lead: 'piano', comp: 'arp', rev: 0.4, level: 0.51,
+    tunes: [M('E5:1.5 C5:.5 A4:2 | A4:1 C5:1 F5:1.5 E5:.5 | E5:1.5 D5:.5 C5:1 G4:1 | B4:1 D5:1 G5:2'),
+      M('A5:1.5 G5:.5 E5:2 | F5:1 E5:1 C5:2 | G5:1 E5:1 C5:1 E5:1 | D5:3 -:1')] },
+  hymn: { label: 'Hymn', bpm: 60, beats: 4, prog: ['C', 'F', 'C', 'G', 'Am', 'F', 'G', 'C'], lead: 'flute', comp: 'organ', rev: 0.5, level: 2.04,
+    tunes: [M('E5:2 G5:2 | A5:2 F5:2 | G5:2 E5:1 C5:1 | D5:4 | E5:2 C5:1 E5:1 | F5:2 A5:2 | G5:1 F5:1 D5:2 | C5:4'),
+      M('G5:2 E5:2 | F5:1 A5:1 C6:2 | G5:2 E5:2 | D5:2 G4:2 | A4:2 C5:2 | F5:2 E5:1 D5:1 | D5:2 B4:2 | C5:4')] },
 };
+// Names saved by earlier versions of the app.
+const OLD_STYLES = { calm: 'piano', upbeat: 'celebrate', fast: 'celebrate', spiritual: 'hymn' };
+export const styleKey = (k) => (STYLES[k] ? k : OLD_STYLES[k] || null);
 
 export function music(ac, out, seconds, style) {
-  const S_ = STYLES[style] || STYLES.calm, beat = 60 / S_.bpm, bar = beat * S_.beats, start = ac.currentTime + 0.12;
+  const S_ = STYLES[styleKey(style)] || STYLES.piano, beat = 60 / S_.bpm, bar = beat * S_.beats, start = ac.currentTime + 0.12;
   const master = ac.createGain(); master.gain.value = 0.0001; master.connect(out);
-  master.gain.setTargetAtTime(0.9 * (S_.level || 1), start, 0.8); // styles leveled to about the same loudness
+  master.gain.setTargetAtTime(0.9 * (S_.level || 1), start, 0.6); // styles leveled to about the same loudness
   master.gain.setTargetAtTime(0.0001, start + Math.max(1, seconds - 2.5), 0.8);
-  const tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = S_.drums ? 3200 : 1600; tone.connect(master);
-  let into = tone;
-  if (S_.echo) { // a soft echo, like a room
-    const d = ac.createDelay(1), fb = ac.createGain(), wet = ac.createGain();
-    d.delayTime.value = Math.min(0.6, beat * 0.75); fb.gain.value = S_.echo; wet.gain.value = 0.35;
-    const dry = ac.createGain(); dry.connect(tone); dry.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(tone);
-    into = dry;
+  const tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 5200; tone.connect(master);
+  // A soft room: a short made-up echo tail (noise fading out), mixed in under the dry sound.
+  const into = ac.createGain(); into.connect(tone);
+  if (S_.rev) {
+    const len = Math.round(ac.sampleRate * 2.4), ir = ac.createBuffer(2, len, ac.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
+    const room = ac.createConvolver(), wet = ac.createGain(); room.buffer = ir; wet.gain.value = S_.rev;
+    into.connect(room); room.connect(wet); wet.connect(tone);
   }
   let noise = null;
   const noiseBuf = () => { if (noise) return noise; noise = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return noise; };
-  const note = (f, t, len, gain, wave = 'sine', attack = 0.02, dest = into) => {
+  // One tone with a shape: rises over `attack`, then fades out over `len`.
+  const osc = (f, t, len, gain, wave = 'sine', attack = 0.01, dest = into) => {
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = wave; o.frequency.value = f;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
     o.connect(g); g.connect(dest); o.start(t); o.stop(t + len + 0.05);
+    return o;
   };
-  const kick = (t) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14); g.gain.setValueAtTime(0.55, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3); o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.32); };
+  const piano = (f, t, gain) => { [[1, 1], [2, 0.45], [3, 0.18], [4, 0.08]].forEach(([m, w], k) => osc(f * m, t, 2.6 / (1 + k * 0.6), gain * w, 'sine', 0.006)); };
+  const box = (f, t, gain) => { osc(f, t, 1.8, gain, 'sine', 0.003); osc(f * 4, t, 0.35, gain * 0.35, 'sine', 0.002); osc(f * 2.01, t, 0.9, gain * 0.2, 'sine', 0.003); };
+  const flute = (f, t, len, gain) => { // a soft held note with a gentle vibrato
+    const o = osc(f, t, len + 0.25, gain, 'sine', 0.07); osc(f * 2, t, len + 0.2, gain * 0.12, 'sine', 0.09);
+    const lfo = ac.createOscillator(), depth = ac.createGain(); lfo.frequency.value = 5; depth.gain.setValueAtTime(0, t); depth.gain.linearRampToValueAtTime(f * 0.006, t + Math.min(0.5, len));
+    lfo.connect(depth); depth.connect(o.frequency); lfo.start(t); lfo.stop(t + len + 0.3);
+  };
+  const strings = (f, t, len, gain) => { // two slightly out-of-tune saws, softened, slow to swell
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.connect(into);
+    [-5, 5].forEach((cents) => { const o = osc(f, t, len, gain, 'sawtooth', Math.min(0.6, len / 3), lp); o.detune.value = cents; });
+  };
+  const pluck = (f, t, gain) => { osc(f, t, 1.1, gain, 'triangle', 0.003); osc(f * 2, t, 0.4, gain * 0.3, 'sine', 0.002); osc(f * 3, t, 0.18, gain * 0.15, 'sine', 0.002); };
+  const kick = (t) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12); g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25); o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.27); };
   const hiss = (t, hp, len, gain) => { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf(); f.type = 'highpass'; f.frequency.value = hp; g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len); s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + len + 0.02); };
+
+  const PATTERN = [0, 0, 1, 0]; // which phrase plays each time round: A A B A
   const playBar = (i, t0) => {
-    const name = S_.prog[i % S_.prog.length], ch = CH[name].map(N);
-    if (S_.organ) { // hymn organ: each chord tone with its octave and fifth, slow to swell
-      ch.forEach((f) => [[1, 1], [2, 0.4], [3, 0.18]].forEach(([m, w]) => note(f * m, t0, bar + 0.3, S_.padGain * w, 'sine', 0.6)));
-    } else (S_.pad || []).forEach((w, j) => ch.slice(0, 3).forEach((f) => note(f * (j ? 0.5 : 1), t0, bar + 0.3, S_.padGain, w, 0.5)));
-    if (S_.bell) for (let n = 0; n < 3; n++) if (Math.random() < S_.bell) note(ch[(n + i) % 4] * 4, t0 + n * (bar / 3), 1.6, 0.03, 'sine', 0.01);
-    if (S_.piano) [0, 1, 2, 3, 2, 1, 2, 3].forEach((k, n) => note(ch[k] * 2, t0 + n * (bar / 8), 1.2, 0.05, 'triangle', 0.005));
-    if (S_.bass) for (let n = 0; n < S_.beats * (S_.bass / 2); n++) note(ch[0] / 2, t0 + n * (beat * 2 / S_.bass), beat * 0.9, 0.12, 'triangle', 0.01);
-    if (S_.arp) { const steps = S_.beats * S_.arp; for (let n = 0; n < steps; n++) note(ch[[0, 1, 2, 3, 2, 1][n % 6]] * 2, t0 + n * (bar / steps), (bar / steps) * 0.9, 0.025, S_.arpWave, 0.005); }
-    for (let b = 0; b < S_.beats; b++) {
-      const t = t0 + b * beat;
-      if (S_.drums === 'pop') { if (b % 2 === 0) kick(t); else hiss(t, 1500, 0.16, 0.22); hiss(t, 7000, 0.05, 0.08); hiss(t + beat / 2, 7000, 0.05, 0.06); }
-      if (S_.drums === 'drive') { kick(t); if (b % 2) hiss(t, 1500, 0.14, 0.24); hiss(t + beat / 2, 7000, 0.05, 0.09); }
-    }
+    const name = S_.prog[i % S_.prog.length], ch = CH[name].map(N), round = Math.floor(i / S_.prog.length);
+    // the accompaniment
+    if (S_.comp === 'broken') [0, 2, 1, 3, 2, 1, 2, 3].forEach((k, n) => piano(ch[k], t0 + n * (bar / 8), n ? 0.035 : 0.05));
+    if (S_.comp === 'arp') [0, 1, 2, 3, 2, 1, 2, 3].forEach((k, n) => piano(ch[k] * 2, t0 + n * (bar / 8), 0.03));
+    if (S_.comp === 'waltz') { piano(ch[0], t0, 0.05); [1, 2].forEach((b) => ch.slice(1, 3).forEach((f) => piano(f * 2, t0 + b * beat, 0.018))); osc(ch[2] * 2, t0, bar + 0.4, 0.012, 'sine', 0.4); }
+    if (S_.comp === 'strings') ch.slice(0, 3).forEach((f) => strings(f * 2, t0, bar + 0.35, 0.02));
+    if (S_.comp === 'stabs') { piano(ch[0], t0, 0.05); for (let b = 0; b < S_.beats; b++) ch.slice(1, 4).forEach((f) => piano(f * 2, t0 + b * beat + beat / 2, 0.018)); }
+    if (S_.comp === 'pluck') [0, 2, 3, 1, 2, 3, 1, 3].forEach((k, n) => pluck(ch[k] * (k ? 2 : 1), t0 + n * (bar / 8), n ? 0.05 : 0.07));
+    if (S_.comp === 'organ') ch.forEach((f) => [[1, 1], [2, 0.4], [3, 0.18]].forEach(([m, w]) => osc(f * m, t0, bar + 0.3, 0.045 * w, 'sine', 0.6)));
+    if (S_.bass) for (let n = 0; n < S_.beats * S_.bass / 2; n++) osc((n % 2 && S_.bass > 1 ? ch[2] : ch[0]) / 2, t0 + n * (beat * 2 / S_.bass), beat * 1.6, 0.09, 'triangle', 0.01);
+    if (S_.drums) for (let b = 0; b < S_.beats; b++) { const t = t0 + b * beat; if (b % 2 === 0) kick(t); else hiss(t, 1800, 0.12, 0.12); hiss(t + beat / 2, 8000, 0.04, 0.04); }
+    // the melody
+    const tune = S_.tunes[PATTERN[round % PATTERN.length] % S_.tunes.length], notes = tune[i % tune.length] || [];
+    let at = t0;
+    notes.forEach(([n, beats]) => {
+      const len = beats * beat;
+      if (n) {
+        const f = N(n);
+        if (S_.lead === 'piano') { piano(f, at, 0.11); if (S_.bell) osc(f * 2, at, 0.8, 0.02, 'sine', 0.003); }
+        else if (S_.lead === 'box') box(f, at, 0.1);
+        else flute(f, at, len * 0.95, 0.085);
+      }
+      at += len;
+    });
   };
   // Schedule a couple of seconds ahead at a time.
   let i = 0, next = start, stopped = false;
@@ -432,7 +483,7 @@ export async function openYearVideo(app) {
   const saved = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
   const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let length = Number(saved('oc-yr-length', '180')), wide = saved('oc-yr-shape', 'tv') === 'tv', style = saved('oc-yr-music', 'calm');
-  if (style !== 'off' && style !== 'own' && !STYLES[style]) style = 'calm';
+  if (style !== 'off' && style !== 'own') style = styleKey(style) || 'piano';
   let song = null; // { name, data, buf } the song picked from this phone
   let stopMusic = null;
   if (!LENGTHS.includes(length)) length = 180;
@@ -441,12 +492,12 @@ export async function openYearVideo(app) {
   wrap.className = 'yr-wrap';
   wrap.innerHTML = `<div class="yr" role="dialog" aria-modal="true" aria-label="Year in review">
     <div class="yr-top">
+      <button class="yr-back" data-x aria-label="Back to Our Circle">${icon('back', 18)} Back</button>
       <label class="sr" for="yr-year">Year</label>
       <select id="yr-year" class="select-pill">${years.map((y) => `<option value="${y}" ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select>
       <span class="grow"></span>
       <label class="sr" for="yr-music">Music</label>
       <select id="yr-music" class="select-pill" aria-label="Music"></select>
-      <button class="icon-btn" data-x aria-label="Close">${icon('x')}</button>
     </div>
     <div class="yr-opts">
       ${seg('Length', LENGTHS.map((v) => [v, `${v / 60} min`]), length)}
@@ -456,6 +507,7 @@ export async function openYearVideo(app) {
     <div class="yr-stage"><canvas aria-label="Year in review video"></canvas><p class="yr-status" aria-live="polite"></p></div>
     <div class="yr-actions">
       <button class="btn ghost" data-play>${icon('next', 16)} Play</button>
+      <button class="btn ghost" data-over hidden aria-label="Start over">${icon('refresh', 16)}</button>
       <button class="btn ghost" data-full>${icon('expand', 16)} Full screen</button>
       <button class="btn" data-save>${icon('download', 16)} Save video</button>
     </div>
@@ -468,12 +520,14 @@ export async function openYearVideo(app) {
   document.body.appendChild(wrap);
   const canvas = wrap.querySelector('canvas'), ctx = canvas.getContext('2d'), status = wrap.querySelector('.yr-status');
   const playBtn = wrap.querySelector('[data-play]'), saveBtn = wrap.querySelector('[data-save]'), fullBtn = wrap.querySelector('[data-full]');
+  const overBtn = wrap.querySelector('[data-over]');
   let show = null, raf = 0, ac = null, recording = null, alive = true, nowT = 0;
+  let playing = false, paused = false, t0 = 0, tick = () => {}; // playing: started and not finished; paused: on hold
   const env = { tint, imgs: new Map(), still, clock: 0, tainted: false };
   const years_ = new Map(); // what happened, per year (fetched once)
 
   const prepare = async () => {
-    cancelAnimationFrame(raf); playBtn.disabled = saveBtn.disabled = true;
+    cancelAnimationFrame(raf); stopMusic?.(); stopMusic = null; playing = paused = false; nowT = 0; ac?.resume?.(); buttons(); playBtn.disabled = saveBtn.disabled = true;
     setShape(wide); canvas.width = W; canvas.height = H; canvas.style.aspectRatio = `${W} / ${H}`;
     wrap.querySelector('.yr').classList.toggle('wide', wide);
     status.textContent = 'Gathering your year…';
@@ -517,16 +571,28 @@ export async function openYearVideo(app) {
     stopMusic?.(); stopMusic = null;
     if (style === 'own' && song?.buf) { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); stopMusic = playSong(ac, recording?.audioOut || ac.destination, show.total, song.buf); }
     else if (style !== 'off' && style !== 'own') { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); stopMusic = music(ac, recording?.audioOut || ac.destination, show.total, style); }
-    const t0 = performance.now();
-    const tick = () => {
+    t0 = performance.now(); paused = false; playing = true;
+    tick = () => {
+      if (paused) return;
       const t = (performance.now() - t0) / 1000;
-      if (t >= show.total) { nowT = show.total - 0.01; frame(nowT); playBtn.innerHTML = `${icon('next', 16)} Play again`; onEnd?.(); resolve(); return; }
+      if (t >= show.total) { nowT = show.total - 0.01; frame(nowT); playing = false; buttons(); onEnd?.(); resolve(); return; }
       nowT = t; frame(t); raf = requestAnimationFrame(tick);
     };
-    playBtn.innerHTML = `${icon('next', 16)} Restart`;
+    buttons();
     tick();
   });
-  playBtn.addEventListener('click', () => play());
+  // Pause stops the picture and the music together (the music clock is paused, so it picks up mid-note).
+  const pause = () => { if (!playing || paused || recording) return; paused = true; cancelAnimationFrame(raf); ac?.suspend?.(); buttons(); };
+  const resume = () => { if (!paused) return; paused = false; t0 = performance.now() - nowT * 1000; ac?.resume?.(); buttons(); raf = requestAnimationFrame(tick); };
+  const togglePlay = () => (paused ? resume() : playing ? pause() : play());
+  const buttons = () => {
+    playBtn.innerHTML = paused ? `${icon('next', 16)} Resume` : playing ? `${icon('pause', 16)} Pause` : `${icon('next', 16)} ${nowT > 0 ? 'Play again' : 'Play'}`;
+    overBtn.hidden = !(playing || paused) || !!recording;
+    const fb = bar.querySelector('[data-again]');
+    if (fb) fb.innerHTML = paused || !playing ? `${icon('next', 18)} ${paused ? 'Resume' : 'Play again'}` : `${icon('pause', 18)} Pause`;
+  };
+  playBtn.addEventListener('click', () => { if (recording) return; togglePlay(); });
+  overBtn.addEventListener('click', () => { if (recording) return; if (paused) ac?.resume?.(); play(); });
   saveBtn.addEventListener('click', async () => {
     if (env.tainted || !canvas.captureStream || !window.MediaRecorder) { toast("This phone can't save the video. You can still play it.", 6000); return; }
     const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
@@ -569,6 +635,7 @@ export async function openYearVideo(app) {
   const decodeSong = async () => { if (song && !song.buf) song.buf = await audio().decodeAudioData(song.data.slice(0)); return song?.buf; };
   const preview = () => {
     cancelAnimationFrame(raf); stopMusic?.(); stopMusic = null;
+    if (playing || paused) { playing = paused = false; buttons(); }
     if (recording || style === 'off') return;
     stopMusic = style === 'own' ? (song?.buf ? playSong(audio(), ac.destination, 8, song.buf) : null) : music(audio(), ac.destination, 8, style);
   };
@@ -591,7 +658,7 @@ export async function openYearVideo(app) {
   fillMusic();
   savedSong().then(async (sv) => {
     if (sv) { song = { name: sv.name, data: sv.data, buf: null }; fillMusic(); }
-    else if (style === 'own') { style = 'calm'; fillMusic(); }
+    else if (style === 'own') { style = 'piano'; fillMusic(); }
   });
   wrap.querySelector('.yr-opts').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || recording) return;
@@ -609,7 +676,7 @@ export async function openYearVideo(app) {
   const stage = wrap.querySelector('.yr-stage');
   const bar = document.createElement('div');
   bar.className = 'yr-fullbar';
-  bar.innerHTML = `<button type="button" data-turn>${icon('refresh', 18)} <span>Sideways</span></button><button type="button" data-again aria-label="Play again">${icon('next', 18)} Play again</button><button type="button" data-exit aria-label="Exit full screen">${icon('x', 18)}</button>`;
+  bar.innerHTML = `<button type="button" data-exit aria-label="Back">${icon('back', 18)} Back</button><button type="button" data-turn>${icon('refresh', 18)} <span>Sideways</span></button><button type="button" data-again>${icon('pause', 18)} Pause</button>`;
   let inFull = false, hideBar = 0, lockFull = null, sideways = false;
   const fit = () => {
     if (!inFull) { canvas.style.width = canvas.style.height = canvas.style.transform = ''; return; }
@@ -642,25 +709,39 @@ export async function openYearVideo(app) {
   const exitFull = () => {
     if (!inFull) return;
     inFull = false; cancelAnimationFrame(raf); stopMusic?.(); stopMusic = null;
+    if (paused) ac?.resume?.();
+    playing = paused = false;
     wrap.classList.remove('yr-theater'); bar.remove(); lockFull?.release?.(); lockFull = null;
     setShape(wide); canvas.width = W; canvas.height = H; fit(); frame(nowT);
     if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
-    playBtn.innerHTML = `${icon('next', 16)} Play`;
+    buttons();
   };
   fullBtn.addEventListener('click', enterFull);
   bar.addEventListener('click', (e) => {
     e.stopPropagation();
     if (e.target.closest('[data-exit]')) exitFull();
     else if (e.target.closest('[data-turn]')) { sideways = !sideways; fit(); flashBar(); }
-    else if (e.target.closest('[data-again]')) { flashBar(); play(() => flashBar(true)); }
+    else if (e.target.closest('[data-again]')) { if (paused || playing) { togglePlay(); flashBar(paused); } else { flashBar(); play(() => flashBar(true)); } }
   });
-  stage.addEventListener('click', () => { if (inFull) flashBar(); });
+  // Full screen: a tap shows the buttons; a tap while they're showing pauses or resumes.
+  stage.addEventListener('click', () => { if (!inFull) return; if (bar.classList.contains('on')) { togglePlay(); flashBar(paused); } else flashBar(paused); });
   addEventListener('resize', refit);
   const onFs = () => { if (inFull && !(document.fullscreenElement || document.webkitFullscreenElement) && (wrap.requestFullscreen || wrap.webkitRequestFullscreen)) exitFull(); };
   document.addEventListener('fullscreenchange', onFs); document.addEventListener('webkitfullscreenchange', onFs);
-  const close = () => { alive = false; exitFull(); cancelAnimationFrame(raf); stopMusic?.(); ac?.close?.(); removeEventListener('resize', refit); document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('webkitfullscreenchange', onFs); wrap.remove(); };
+  const teardown = () => { if (!alive) return false; alive = false; removeEventListener('popstate', onBack); exitFull(); cancelAnimationFrame(raf); stopMusic?.(); ac?.close?.(); removeEventListener('resize', refit); document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('webkitfullscreenchange', onFs); wrap.remove(); return true; };
+  // Back button / close: also take back the history step added on opening, so the app's Back history stays as it was.
+  const close = () => { if (teardown() && history.state?.yr) history.back(); };
+  // The phone's back gesture or the browser's Back: closes the video and stays in the app.
+  const onBack = () => teardown();
   wrap.addEventListener('click', (e) => { if (inFull) return; if (e.target === wrap || e.target.closest('[data-x]')) close(); });
-  document.addEventListener('keydown', function esc(e) { if (!alive) { document.removeEventListener('keydown', esc); return; } if (e.key === 'Escape') { if (inFull) exitFull(); else close(); } });
+  document.addEventListener('keydown', function esc(e) {
+    if (!alive) { document.removeEventListener('keydown', esc); return; }
+    if (e.key === 'Escape') { if (inFull) exitFull(); else close(); }
+    if (e.key === ' ' && !e.target.closest?.('select, input, textarea') && !playBtn.disabled) { e.preventDefault(); togglePlay(); if (inFull) flashBar(paused); }
+  });
+  // The phone's back gesture (or the browser's Back) closes the video and returns to the app, instead of leaving it.
+  history.pushState({ ...(history.state || {}), yr: 1 }, '');
+  addEventListener('popstate', onBack);
   wrap.yr = { frame: (t) => frame(t), slides: () => show?.slides || [] }; // for checking frames while testing
   prepare();
 }

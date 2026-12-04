@@ -743,6 +743,13 @@ body.has-menu #main > header.top, body.has-menu #main > * > header.top { padding
 .yr-top { display: flex; align-items: center; gap: 10px; }
 .yr-top .icon-btn { color: #fff; background: rgba(255, 255, 255, 0.14); }
 .yr-top .select-pill { color: #111; }
+.yr-back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 14px 0 8px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff; font: 600 16px -apple-system, system-ui, sans-serif; cursor: pointer; }
+.yr-actions [hidden] { display: none; }
+/* Play / Pause (and Start over) on the first row; Full screen and Save video under it. */
+.yr .yr-actions { flex-wrap: wrap; gap: 8px; }
+.yr .yr-actions .btn { flex: 1 1 40%; max-width: none; min-width: 0; padding: 0 10px; white-space: nowrap; }
+.yr .yr-actions [data-play] { flex: 1 1 calc(100% - 64px); order: -2; }
+.yr .yr-actions [data-over] { flex: 0 0 56px; padding: 0; order: -1; }
 .yr-music { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-footnote); min-height: var(--hit); }
 .yr-music input { width: 20px; height: 20px; accent-color: var(--tint); }
 .yr-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
