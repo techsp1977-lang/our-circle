@@ -2,7 +2,7 @@
 import * as S from './store.js';
 import { planState, fmtGB, pausedText } from './plans.js';
 import { mapHTML, drawMap, openHousehold } from './familymap.js';
-import { pushCard, pushCardClick, cachedPush } from './push.js';
+import { pushCard, pushCardClick, cachedPush, enablePush, pushState, prepareKey } from './push.js';
 import { birthdayOf } from './birthdays.js';
 import { esc, icon, face, toast, sheet, listJoin, names, hhColor, hhVars, hhLight, why, familyTree } from './ui.js';
 import { pickAndCrop } from './crop.js';
@@ -97,7 +97,13 @@ export function mount(root, app) {
       if (step === 'hide') { try { localStorage.setItem('oc-setup-hide-' + st.cid, '1'); } catch (er) {} render(); return; }
       if (step === 'bday') { await editEvent(app, null, { type: 'birthday', recurring: true, memberIds: [st.me] }); return; }
       if (step === 'hi') { app.go('#/chat/everyone'); return; }
-      if (step === 'push') { app.go('#/me'); return; }
+      if (step === 'push') {
+        // One tap, right here: the phone asks, then a test notification shows it working.
+        sb.disabled = true;
+        const r = await enablePush(st.uid);
+        toast(r.text, r.ok ? 6000 : 10000);
+        await pushState(st.uid); render(); return;
+      }
     }
     const b = e.target.closest('[data-act]');
     if (!b) return;
@@ -183,6 +189,7 @@ function setupSteps(app) {
       : { key: 'push', act: 'data-setup="push"', label: 'Turn on notifications', done: push === 'on' || push === 'unsupported' || push === null },
     { key: 'hi', act: 'data-setup="hi"', label: 'Say hi in the family chat', done: !!st.chats.everyone?.sent?.[me.id] },
   ];
+  if (push === 'off') prepareKey(); // ready before the tap
   return steps.every((x) => x.done) ? null : steps;
 }
 function setupCard(steps) {

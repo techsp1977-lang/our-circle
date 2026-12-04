@@ -6,13 +6,13 @@ import { TYPES, typeOf, editEvent, headline } from './events.js';
 import { inviteLink } from './manage.js';
 import { openBirthdays } from './birthdays.js';
 import { cropFile } from './crop.js';
-import { pushState, prepareKey, turnOnPush, turnOffPush, testPush } from './push.js';
+import { pushState, prepareKey, enablePush, turnOffPush, testPush } from './push.js';
 import { faceAvailable, faceLabel, hasPasskey, lockOn, enableLock, disableLock, setupPasskey, removePasskey, prepared, explain } from './lock.js';
 
 const PUSH_TEXT = {
   on: 'On. New messages show on this phone even when the app is closed.',
   off: 'Show new messages on this phone, even when the app is closed.',
-  blocked: "Blocked in your phone's settings. Turn on in Settings → Notifications → Our Circle.",
+  blocked: "Switched off in your phone's settings. Open the Settings app → Notifications → Our Circle → turn on Allow Notifications.",
   install: 'On iPhone, add Our Circle to your Home Screen first (Share → Add to Home Screen), then open it from there.',
   unsupported: "This browser can't show notifications.",
 };
@@ -177,11 +177,9 @@ export function mount(root, app) {
         await removePasskey(st.uid); toast(`${faceLabel()} sign-in is off.`); render(); break;
       }
       case 'push-on': {
-        try { await turnOnPush(st.uid); toast('Notifications are on for this phone.'); }
-        catch (er) {
-          console.warn(er);
-          toast(window.Notification?.permission === 'denied' ? 'Notifications are blocked. Turn them on in your phone\'s Settings → Notifications → Our Circle.' : `Notifications didn't turn on: ${er?.message || er}`, 9000);
-        }
+        b.disabled = true;
+        const r = await enablePush(st.uid);
+        toast(r.text, r.ok ? 6000 : 10000);
         pushSt = await pushState(st.uid); render(); break;
       }
       case 'push-test': {

@@ -35,14 +35,27 @@ async function pushStateNow(uid) {
   try { return (await (await registration()).pushManager.getSubscription()) ? 'on' : 'off'; } catch (e) { return 'off'; }
 }
 
-// The server's public key, fetched ahead of the tap (iPhone wants the permission request straight from a tap).
+// The server's public key. It never changes, so it's kept on the phone after the first fetch, and fetched ahead
+// of the tap otherwise (the server can take a few seconds to wake up).
+const KEY = 'oc-vapid';
 let keyPromise = null;
 export function prepareKey() {
-  if (pushSupported() && !keyPromise) { keyPromise = S.callFn('notify', { action: 'publicKey' }); keyPromise.catch(() => { keyPromise = null; }); }
+  if (!pushSupported()) return null;
+  if (!keyPromise) {
+    let saved = null;
+    try { saved = localStorage.getItem(KEY); } catch (e) {}
+    keyPromise = saved ? Promise.resolve({ publicKey: saved })
+      : S.callFn('notify', { action: 'publicKey' }).then((r) => { try { localStorage.setItem(KEY, r.publicKey); } catch (e) {} return r; });
+    keyPromise.catch(() => { keyPromise = null; });
+  }
   return keyPromise;
 }
 
+// Must be called straight from a tap, with nothing awaited before it: iPhone only shows the
+// "Allow notifications?" question when it comes directly from a tap.
 export async function turnOnPush(uid) {
+  const asked = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (asked !== 'granted') throw Object.assign(new Error('Notifications were not allowed'), { code: asked === 'denied' ? 'blocked' : 'dismissed' });
   const { publicKey } = await (prepareKey() || Promise.reject(new Error('Notifications are not available here')));
   const reg = await registration();
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
@@ -97,13 +110,30 @@ export async function keepPushFresh(uid) {
 // waits two weeks and asks once more; after that it's only on My page. On an iPhone in Safari it explains the
 // Home Screen step instead, since notifications only work there.
 const ASK = 'oc-push-ask', OPENS = 'oc-opens';
+// One tap does everything: asks the phone, signs it up, then sends a test notification so the person sees it work.
+// Call straight from the tap (see turnOnPush). Returns { ok, text } to show.
+export async function enablePush(uid) {
+  try { await turnOnPush(uid); }
+  catch (e) {
+    if (e?.code === 'dismissed') return { ok: false, text: 'Notifications are still off. Tap Turn on again and choose Allow.' };
+    if (Notification.permission === 'denied') return { ok: false, text: BLOCKED_HOW };
+    console.warn(e);
+    return { ok: false, text: "Notifications didn't turn on. Check your connection and tap Turn on again." };
+  }
+  const t = await testPush(uid);
+  return t.ok ? { ok: true, text: 'Notifications are on. A test one is on its way, so you can see what they look like.' } : t;
+}
+export const BLOCKED_HOW = isApple()
+  ? 'Notifications are switched off for Our Circle. Open the iPhone Settings app → Notifications → Our Circle → turn on Allow Notifications.'
+  : "Notifications are blocked for Our Circle. Allow them in this browser's site settings, then tap Turn on again.";
+
 const getJ = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch (e) { return d; } };
 const setJ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 let counted = false;
 export function countOpen() { if (counted) return; counted = true; setJ(OPENS, getJ(OPENS, 0) + 1); }
 function wantsAsk() {
   const a = getJ(ASK, { n: 0, until: 0 });
-  return getJ(OPENS, 0) >= 2 && a.n < 2 && Date.now() > a.until;
+  return a.n < 2 && Date.now() > a.until;
 }
 export function pushCard() {
   if (!(cached === 'off' || cached === 'install') || !wantsAsk()) return '';
@@ -128,12 +158,8 @@ export async function pushCardClick(e, uid, rerender, toast) {
     rerender(); return true;
   }
   b.disabled = true;
-  try {
-    await turnOnPush(uid);
-    toast?.('Notifications are on for this phone.');
-  } catch (er) {
-    toast?.(Notification.permission === 'denied' ? "Notifications are blocked for Our Circle. Turn them on in your phone's Settings → Notifications." : "Notifications couldn't be turned on. Try again from My page.", 8000);
-  }
+  const r = await enablePush(uid);
+  toast?.(r.text, r.ok ? 6000 : 10000);
   await pushState(uid); rerender(); return true;
 }
 
