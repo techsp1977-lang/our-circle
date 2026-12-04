@@ -8,7 +8,9 @@ export const APP_TAGLINE = 'Stay close. Remember what matters.';
 
 export const FIREBASE = {
   apiKey: 'AIzaSyA1_ETAFw4Z6BX133aosUXi3CBXPIIyAFI',
-  authDomain: 'our-circle-3da6a.firebaseapp.com',
+  // Google sign-in runs through the app's own address there (Firebase Hosting serves /__/auth on it). Safari
+  // blocks the sign-in hand-off when it comes from a different site, such as firebaseapp.com.
+  authDomain: typeof location !== 'undefined' && location.hostname === 'ourcircle.spencerproctor.com' ? 'ourcircle.spencerproctor.com' : 'our-circle-3da6a.firebaseapp.com',
   projectId: 'our-circle-3da6a',
   storageBucket: 'our-circle-3da6a.firebasestorage.app',
   messagingSenderId: '753441050650',
