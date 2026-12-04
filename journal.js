@@ -10,8 +10,9 @@ export const TEMPLATES = {
   daily: { label: 'Daily Journal', sections: [{ title: 'How my day went' }, { title: "Three things I'm grateful for", list: 3 }] },
   gratitude: { label: 'Gratitude', sections: [{ title: "Three things I'm grateful for", list: 3 }, { title: 'Someone who blessed my life today' }, { title: 'A small miracle I noticed' }] },
   spiritual: { label: 'Spiritual Impressions', sections: [{ title: 'Impressions and promptings' }, { title: "What I'm pondering" }, { title: 'What I want to act on' }] },
-  legacy: { label: 'Leaving a Legacy', sections: [{ title: 'A story I want my family to remember' }, { title: "A lesson I've learned" }, { title: 'What I hope for you' }] },
 };
+// Layouts no longer offered. A page already written in one still shows its name, so the menu matches the page.
+const RETIRED = { legacy: 'Leaving a Legacy' };
 
 const PROMPTS = [
   'Where did you feel peace today?', 'Who made you smile today?', 'What did you notice that others might have missed?',
@@ -238,7 +239,9 @@ function page(root, app, date) {
   // A page that couldn't be decrypted on this phone is shown as such and never edited, so it can't be overwritten.
   const entryFor = (d, e) => (e?.unreadable ? { date: d, template: e.template || 'daily', sections: [], unreadable: true }
     : e ? { ...e, sections: (e.sections || []).map((s) => ({ ...s, list: s.list ? [...s.list] : undefined })) }
-    : { date: d, template: settings.defaultTemplate || 'daily', sections: sectionsFrom(settings.defaultTemplate || 'daily', settings).map(blank) });
+    : { date: d, template: defTpl(), sections: sectionsFrom(defTpl(), settings).map(blank) });
+  // The layout new pages start with; a retired one falls back to Daily Journal.
+  const defTpl = () => { const t = settings.defaultTemplate; return TEMPLATES[t] || (t === 'custom' && settings.custom?.length) ? t : 'daily'; };
   const prefetch = () => { fetchDay(addDays(date, -1)); if (addDays(date, 1) <= today()) fetchDay(addDays(date, 1)); };
   // Move to another day in place: save this one, show the next straight away, slide it in.
   const showDay = async (d, from) => {
@@ -256,6 +259,7 @@ function page(root, app, date) {
   const tplOptions = () => [
     ...Object.entries(TEMPLATES).map(([k, t]) => ({ value: k, label: t.label })),
     ...(settings?.custom?.length ? [{ value: 'custom', label: 'My layout' }] : []),
+    ...(RETIRED[entry?.template] ? [{ value: entry.template, label: RETIRED[entry.template] }] : []),
   ];
 
   let dirty = false;
