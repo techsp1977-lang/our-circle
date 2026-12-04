@@ -13,10 +13,11 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import webpush from 'web-push';
 
 const EMULATOR = process.env.FUNCTIONS_EMULATOR === 'true';
-const ORIGIN = EMULATOR ? 'http://localhost:5055' : 'https://our-circle-3da6a.web.app';
+const ORIGIN = EMULATOR ? 'http://localhost:5055' : 'https://ourcircle.spencerproctor.com';
+const OLD_ORIGIN = 'https://our-circle-3da6a.web.app'; // until everyone has moved over
 const FRESH_MS = 5 * 60 * 1000;
 // Who the pushes come from, as push services see it (must be an https: address).
-const SUBJECT = 'https://our-circle-3da6a.web.app';
+const SUBJECT = 'https://ourcircle.spencerproctor.com';
 
 const fail = (code, msg) => { throw new HttpsError(code, msg); };
 const okId = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,1500}$/.test(v);
@@ -71,7 +72,7 @@ async function sendTest(db, uid) {
 
 export const notify = onCall({
   region: 'us-central1',
-  cors: EMULATOR ? true : [ORIGIN, 'https://our-circle-3da6a.firebaseapp.com'],
+  cors: EMULATOR ? true : [ORIGIN, OLD_ORIGIN, 'https://our-circle-3da6a.firebaseapp.com'],
   maxInstances: 5,
   memory: '256MiB',
   timeoutSeconds: 60,

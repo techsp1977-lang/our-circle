@@ -60,7 +60,7 @@
         "headers": [
           {
             "key": "Access-Control-Allow-Origin",
-            "value": "https://techsp1977-lang.github.io"
+            "value": "*"
           },
           {
             "key": "Cache-Control",

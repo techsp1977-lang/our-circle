@@ -5,8 +5,9 @@
 // keeping invite links (?join=…) and the screen they asked for (#/…).
 import { FIREBASE } from './config.js';
 
-export const HOME = 'https://our-circle-3da6a.web.app/';
-const OLD_HOSTS = ['techsp1977-lang.github.io'];
+export const HOME = 'https://ourcircle.spencerproctor.com/';
+// Older addresses: once HOME answers, these clear their saved data and send people to HOME.
+const OLD_HOSTS = ['techsp1977-lang.github.io', 'our-circle-3da6a.web.app', 'our-circle-3da6a.firebaseapp.com'];
 
 // The journal's book typeface loads in the background; nothing waits for it.
 function loadFonts() {

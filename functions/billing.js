@@ -23,7 +23,7 @@ import { getStorage } from 'firebase-admin/storage';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const EMULATOR = process.env.FUNCTIONS_EMULATOR === 'true';
-const APP = EMULATOR ? 'http://localhost:5055' : 'https://our-circle-3da6a.web.app';
+const APP = EMULATOR ? 'http://localhost:5055' : 'https://ourcircle.spencerproctor.com';
 const BUCKET = EMULATOR ? 'demo-oc.appspot.com' : 'our-circle-3da6a.firebasestorage.app';
 const SA = EMULATOR ? undefined : 'billing-fn@our-circle-3da6a.iam.gserviceaccount.com';
 // Storage-counting functions must run in the same region as the photo bucket (us-east1).

@@ -24,8 +24,11 @@ initializeApp();
 const db = getFirestore();
 
 const EMULATOR = process.env.FUNCTIONS_EMULATOR === 'true';
-const RP_ID = EMULATOR ? 'localhost' : 'our-circle-3da6a.web.app';
-const ORIGIN = EMULATOR ? 'http://localhost:5055' : 'https://our-circle-3da6a.web.app';
+// The app's address, plus the old one while families move over. Face ID is tied to the address it was
+// set up on, so each request is answered for the address it came from.
+const ORIGINS = EMULATOR ? ['http://localhost:5055'] : ['https://ourcircle.spencerproctor.com', 'https://our-circle-3da6a.web.app'];
+const RP_IDS = ORIGINS.map((o) => new URL(o).hostname);
+const rpFor = (req) => { const o = req.rawRequest?.headers?.origin; return new URL(ORIGINS.includes(o) ? o : ORIGINS[0]).hostname; };
 const CHALLENGE_MS = 5 * 60 * 1000;
 const MAX_PASSKEYS = 10;
 
@@ -65,7 +68,7 @@ const needUser = (req) => req.auth?.uid || fail('unauthenticated', 'Sign in firs
 
 export const passkey = onCall({
   region: 'us-central1',
-  cors: EMULATOR ? true : [ORIGIN],
+  cors: EMULATOR ? true : ORIGINS,
   maxInstances: 3,
   memory: '256MiB',
   timeoutSeconds: 30,
@@ -81,7 +84,7 @@ export const passkey = onCall({
       const email = req.auth.token?.email || '';
       const options = await generateRegistrationOptions({
         rpName: 'Our Circle',
-        rpID: RP_ID,
+        rpID: rpFor(req),
         userName: email || 'Our Circle',
         userDisplayName: email ? `Our Circle · ${email}` : 'Our Circle',
         userID: new TextEncoder().encode(uid),
@@ -100,7 +103,7 @@ export const passkey = onCall({
       try {
         v = await verifyRegistrationResponse({
           response: data.response, expectedChallenge: expected,
-          expectedOrigin: ORIGIN, expectedRPID: RP_ID, requireUserVerification: true,
+          expectedOrigin: ORIGINS, expectedRPID: RP_IDS, requireUserVerification: true,
         });
       } catch (e) { fail('invalid-argument', 'Face ID setup could not be checked: ' + e.message); }
       if (!v.verified) fail('permission-denied', 'Face ID setup was not accepted.');
@@ -118,7 +121,7 @@ export const passkey = onCall({
     }
 
     case 'signInOptions': {
-      const options = await generateAuthenticationOptions({ rpID: RP_ID, userVerification: 'required', allowCredentials: [] });
+      const options = await generateAuthenticationOptions({ rpID: rpFor(req), userVerification: 'required', allowCredentials: [] });
       return { options, ticket: await saveChallenge('signin', options.challenge) };
     }
 
@@ -132,7 +135,7 @@ export const passkey = onCall({
       try {
         v = await verifyAuthenticationResponse({
           response: data.response, expectedChallenge: expected,
-          expectedOrigin: ORIGIN, expectedRPID: RP_ID, requireUserVerification: true,
+          expectedOrigin: ORIGINS, expectedRPID: RP_IDS, requireUserVerification: true,
           credential: { id, publicKey: isoBase64URL.toBuffer(pk.publicKey), counter: pk.counter || 0, transports: pk.transports || [] },
         });
       } catch (e) { fail('permission-denied', 'Face ID sign-in was not accepted.'); }
