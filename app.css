@@ -285,6 +285,8 @@ textarea.ruled:focus { outline: none; box-shadow: none; }
 .checks legend { font-size: var(--text-footnote); font-weight: var(--weight-semibold); color: var(--label-secondary); margin-bottom: 4px; padding: 0; }
 .sheet-wrap { position: fixed; inset: 0; background: rgb(0 0 0 / .32); display: flex; align-items: flex-end; justify-content: center; z-index: 50; animation: fade-in var(--dur) var(--ease) both; }
 .sheet { background: var(--bg-grouped-secondary); width: 100%; max-width: 600px; max-height: 90vh; overflow-y: auto; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; padding: var(--space-2) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: var(--space-3); animation: sheet-up 380ms var(--spring) both; }
+/* A sheet scrolls when it is full; it never squeezes its rows (squeezed rows drew their buttons over the next row). */
+.sheet > *, .card.list > * { flex-shrink: 0; }
 .sheet::before { content: ""; align-self: center; width: 36px; height: 5px; border-radius: 3px; background: var(--fill); margin-bottom: var(--space-1); }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @keyframes fade-in { from { opacity: 0; } }
@@ -707,6 +709,10 @@ body[data-view="journal"] #main { overflow-x: clip; }
 }
 .hh-sheet .hh-cel { margin: 0 0 var(--space-2); padding: 8px 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--hh) 14%, var(--card-bg)); font-weight: 600; }
 .hh-sheet .btn.wide { margin-top: var(--space-3); }
+/* Household sheet: the name and its button stay on one line, even with big text; a long name wraps instead. */
+.hh-sheet .li { flex-wrap: nowrap; }
+.hh-sheet .li-main { flex-basis: 0; }
+.hh-sheet .li .btn.sm { flex: none; white-space: nowrap; }
 
 /* ---------- ☰ menu (top right) and the three bottom tabs ---------- */
 .tabbar .tab-more { display: none; }
