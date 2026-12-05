@@ -514,6 +514,9 @@ body[data-view="journal"] #main { overflow-x: clip; }
 .viewer-btn { border: 0; background: rgb(255 255 255 / .14); color: #fff; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; cursor: pointer; }
 .viewer-btn.prev, .viewer-btn.next { position: absolute; top: 50%; transform: translateY(-50%); }
 .viewer-btn.prev { left: 10px; } .viewer-btn.next { right: 10px; }
+/* A confirm box or message opened from the viewer (like Delete) shows above it. */
+body:has(.viewer) .sheet-wrap { z-index: 2200; }
+body:has(.viewer) #toast { z-index: 2300; }
 @media (pointer: coarse) { .viewer-btn.prev, .viewer-btn.next { display: none; } }
 
 /* ---------- Album: waiting for the photo library, per-photo progress ---------- */

@@ -227,7 +227,10 @@ function post(root, app, id) {
   };
   const onClick = async (e) => {
     const open = e.target.closest('[data-open]');
-    if (open) return viewer(p.media || [], +open.dataset.open);
+    if (open) {
+      const can = p.by === st.me || app.isAdmin();
+      return viewer(p.media || [], +open.dataset.open, can ? (m) => removeItem(app, id, m) : null);
+    }
     const b = e.target.closest('[data-act]');
     if (!b) return;
     if (b.dataset.act === 'edit') {
@@ -254,8 +257,22 @@ function post(root, app, id) {
   return { destroy: () => { unsub(); root.removeEventListener('click', onClick); document.querySelector('.viewer')?.remove(); } };
 }
 
+// Take one photo or video out of an album for everyone, then delete its files (the original and the small copies).
+// Files only go if this person is allowed to delete them (they uploaded them, or they're a circle owner).
+async function removeItem(app, id, m) {
+  const what = mediaKind(m) === 'video' ? 'video' : 'photo';
+  if (!(await confirmBox(`Delete this ${what}?`, `It will be removed from the album for everyone. Download the original first if you want to keep a copy.`, 'Delete'))) return false;
+  try { await S.removeFromList(app.path('album/' + id), 'media', [m]); }
+  catch (e) { toast(why(`The ${what} could not be deleted.`, e), 9000); return false; }
+  [m.url, m.display, m.thumb].filter(Boolean).forEach((u) => S.removeFile(u).catch(() => {}));
+  toast(`${what[0].toUpperCase() + what.slice(1)} deleted.`);
+  return true;
+}
+
 // Full-screen viewer: swipe or use arrows to move through the album; download the original.
-function viewer(items, start) {
+// onDelete(item) (album creator and circle owners only) shows a Delete button; it resolves true once deleted.
+function viewer(list, start, onDelete = null) {
+  const items = [...list];
   let i = start;
   const el = document.createElement('div');
   el.className = 'viewer';
@@ -266,6 +283,7 @@ function viewer(items, start) {
     el.innerHTML = `
       <div class="viewer-top"><span>${i + 1} of ${items.length}</span>
         <a class="viewer-dl" href="${esc(safeUrl(m.url))}" download="${esc(m.name || 'photo')}" target="_blank" rel="noopener">${icon('download', 16)} Original · ${fmtSize(m.size || 0)}</a>
+        ${onDelete ? `<button class="viewer-btn" data-del aria-label="Delete this ${mediaKind(m) === 'video' ? 'video' : 'photo'}">${icon('trash', 20)}</button>` : ''}
         <button class="viewer-btn" data-close aria-label="Close">${icon('x', 22)}</button></div>
       <div class="viewer-stage">${mediaKind(m) === 'video'
         ? `<video src="${esc(safeUrl(m.url))}" controls playsinline autoplay></video>`
@@ -278,8 +296,20 @@ function viewer(items, start) {
   const go = (d) => { const n = i + d; if (n < 0 || n >= items.length) return; i = n; paint(); };
   const close = () => { el.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = (e) => { if (e.key === 'Escape') close(); if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); };
-  el.addEventListener('click', (e) => {
+  el.addEventListener('click', async (e) => {
     if (e.target.closest('[data-close]')) return close();
+    const del = e.target.closest('[data-del]');
+    if (del && onDelete) {
+      del.disabled = true;
+      el.querySelector('video')?.pause();
+      if (await onDelete(items[i])) {
+        items.splice(i, 1);
+        if (!items.length) return close();
+        i = Math.min(i, items.length - 1);
+        paint();
+      } else del.disabled = false;
+      return;
+    }
     const g = e.target.closest('[data-go]'); if (g) go(+g.dataset.go);
   });
   let x0 = null, y0 = 0;

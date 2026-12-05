@@ -51,6 +51,8 @@ export const del = (path) => impl.del(path);
 export const removeField = (path, field) => impl.removeField(path, field);
 // Add items to a list in a document without dropping what others added at the same moment.
 export const addToList = (path, field, items) => impl.addToList(path, field, items);
+// Take items out of a list in a document (each must match exactly), keeping anything others added meanwhile.
+export const removeFromList = (path, field, items) => impl.removeFromList(path, field, items);
 export const beforeSignOut = new Set();
 export const batch = (ops) => impl.batch(ops);
 export const watchDoc = (path, cb) => impl.watchDoc(path, cb);
@@ -130,6 +132,7 @@ async function firebaseImpl() {
     del: (path) => F.deleteDoc(F.doc(db, path)),
     removeField: (path, field) => F.updateDoc(F.doc(db, path), { [field]: F.deleteField() }),
     addToList: (path, field, items) => F.updateDoc(F.doc(db, path), { [field]: F.arrayUnion(...items) }),
+    removeFromList: (path, field, items) => F.updateDoc(F.doc(db, path), { [field]: F.arrayRemove(...items) }),
     batch: async (ops) => {
       const b = F.writeBatch(db);
       for (const o of ops) {
@@ -241,6 +244,11 @@ async function demoImpl() {
       if (!db[path]) throw new Error('Not found: ' + path);
       const have = db[path][field] || [], key = (x) => JSON.stringify(x);
       db[path][field] = [...have, ...items.filter((x) => !have.some((h) => key(h) === key(x))).map(clone)]; notify(path);
+    },
+    removeFromList: async (path, field, items) => {
+      if (!db[path]) throw new Error('Not found: ' + path);
+      const key = (x) => JSON.stringify(x), drop = new Set(items.map(key));
+      db[path][field] = (db[path][field] || []).filter((h) => !drop.has(key(h))); notify(path);
     },
     removeField: async (path, field) => {
       const segs = field.split('.'); let o = db[path];
