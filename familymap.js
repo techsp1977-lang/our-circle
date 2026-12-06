@@ -6,7 +6,7 @@ import { esc, icon, face, names, hhColor, hhVars, hhLight, familyTree } from './
 import { today, diffDays, addDays, nextOccurrence } from './dates.js';
 import { checkin } from './hub.js';
 
-const OVER = 10, SHELF = 560; // OVER: how far neighboring bubbles overlap, like a Venn diagram
+const OVER = -8, SHELF = 560; // OVER: how far neighboring bubbles overlap (negative: a small gap between them)
 const views = new Map(); // remembered zoom and position, per circle
 
 // How big a bubble is, and how big the photos inside it are: photos fill as much of the circle as they can
@@ -130,6 +130,36 @@ function layout(app) {
       placed.push(k);
       out.push(...growBranch(k));
     });
+    // Snug it up: each household, together with everyone under it, slides toward the center or rolls around its
+    // parents' bubble, in small steps, while it stays touching its parents and bumps into no one else. Long
+    // chains curl in around the head instead of trailing off to one side.
+    const under = (k) => [k, ...k.kids.flatMap(under)];
+    const pull = (g) => g.reduce((a, q) => a + q.r * q.r * Math.hypot(q.x - root.x, q.cy - root.cy), 0);
+    for (let pass = 0; pass < 150; pass++) {
+      let movedAny = false;
+      for (const k of out) {
+        if (k.isHead) continue;
+        const g = under(k), set = new Set(g), others = placed.filter((q) => !set.has(q)), p = k.parent;
+        const before = pull(g), x0 = g.map((q) => [q.x, q.cy]);
+        const moveTo = (nx, ny, rot) => { const dx0 = nx - x0[0][0], dy0 = ny - x0[0][1]; g.forEach((q, i) => {
+          if (!rot) { q.x = x0[i][0] + dx0; q.cy = x0[i][1] + dy0; return; }
+          const dx = x0[i][0] - p.x, dy = x0[i][1] - p.cy, c = Math.cos(rot), s2 = Math.sin(rot);
+          q.x = p.x + dx * c - dy * s2; q.cy = p.cy + dx * s2 + dy * c;
+        }); };
+        const okNow = () => g.every((q) => others.every((o) => Math.hypot(q.x - o.x, q.cy - o.cy) >= need(o, q) - 0.5))
+          && (!p || Math.hypot(k.x - p.x, k.cy - p.cy) <= need(p, k) + 4);
+        const tries = [0, 0.5, -0.5].map((turn) => { const t = Math.atan2(root.cy - k.cy, root.x - k.x) + turn; return [k.x + 6 * Math.cos(t), k.cy + 6 * Math.sin(t), 0]; });
+        if (p && !p.isHead) { const st = 6 / Math.hypot(k.x - p.x, k.cy - p.cy); tries.push([0, 0, st], [0, 0, -st]); }
+        let done = false;
+        for (const [nx, ny, rot] of tries) {
+          moveTo(nx, ny, rot);
+          if (okNow() && pull(g) < before - 1) { done = true; break; }
+          g.forEach((q, i) => { q.x = x0[i][0]; q.cy = x0[i][1]; });
+        }
+        if (done) movedAny = true;
+      }
+      if (!movedAny) break;
+    }
     return out;
   };
   const box = (g) => ({ x0: Math.min(...g.map((n) => n.x - n.r)), x1: Math.max(...g.map((n) => n.x + n.r)), y0: Math.min(...g.map((n) => n.cy - n.r)), y1: Math.max(...g.map((n) => n.cy + n.r)) });
@@ -178,7 +208,7 @@ function bubbleHTML(app, n, cel) {
 }
 
 export function mapHTML() {
-  return `<div class="fam-view" id="fam-view">
+  return `<div class="fam-view glass" id="fam-view">
       <div class="fam-map" id="fam-map"></div>
       <div class="fam-zoom" role="group" aria-label="Zoom">
         <button type="button" class="icon-btn sm" data-zoom="out" aria-label="Zoom out">−</button>
