@@ -803,7 +803,10 @@ body.has-menu #main > header.top, body.has-menu #main > * > header.top { padding
 .storage-card .btn { align-self: flex-start; }
 
 /* ---------- two-tone circles: light household shades (white, cream, gold, orange) ---------- */
-.fam-bub.light .bub-fill { box-shadow: inset 0 -10px 22px color-mix(in srgb, var(--hh-edge) 14%, transparent), inset 0 0 0 2px color-mix(in srgb, var(--hh-edge) 45%, transparent), 0 0 0 2.5px var(--card-bg), 0 8px 22px rgba(0, 0, 0, 0.12); }
+.fam-bub.light .bub-fill { background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.85) 0 5%, rgba(255, 255, 255, 0) 20%),
+    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--hh) 75%, #fff) 0%, color-mix(in srgb, var(--hh) 88%, #fff) 50%, var(--hh) 86%, color-mix(in srgb, var(--hh) 92%, var(--hh-edge)) 100%);
+  box-shadow: inset 0 -10px 22px color-mix(in srgb, var(--hh-edge) 14%, transparent), inset 0 0 0 2px color-mix(in srgb, var(--hh-edge) 45%, transparent), 0 0 0 2.5px var(--card-bg), 0 8px 22px rgba(0, 0, 0, 0.12); }
 .fam-bub.light.mine .bub-fill { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--hh-edge) 45%, transparent), 0 0 0 2.5px var(--card-bg), 0 0 0 6px var(--hh-edge), 0 8px 22px rgba(0, 0, 0, 0.12); }
 .hh-swatch { box-shadow: inset 0 0 0 1.5px var(--hh-edge, transparent); }
 .mine-card .eyebrow, .hh-title small { color: color-mix(in srgb, var(--hh-ink, #fff) 82%, transparent); }

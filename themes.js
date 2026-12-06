@@ -22,8 +22,8 @@ export const THEMES = [
 const TWO_TONE = [
   { key: 'scarlet', label: 'Scarlet & Gray', tint: '#BB0000', dark: '#FF6B6B', darkText: '#FF9090', ink: '#2B0000',
     shades: [['#BB0000', 'Scarlet'], ['#666666', 'Gray'], ['#8E0A0A', 'Deep scarlet'], ['#45494E', 'Charcoal'], ['#CC1F26', 'Bright scarlet'], ['#6A6F75', 'Silver gray'], ['#A3241D', 'Brick'], ['#565C64', 'Slate']] },
-  { key: 'royal', label: 'Royal & White', tint: '#0047BA', dark: '#6E9BFF', darkText: '#9CBBFF', ink: '#0B2A5C',
-    shades: [['#0047BA', 'Royal'], ['#EEF2F8', 'White'], ['#002E5D', 'Navy'], ['#DCE5F2', 'Pearl'], ['#1B5FD1', 'Bright royal'], ['#F7F9FC', 'Snow'], ['#003A8C', 'Deep royal'], ['#C9D6EA', 'Silver blue']] },
+  { key: 'royal', label: 'Royal & Light blue', tint: '#0047BA', dark: '#6E9BFF', darkText: '#9CBBFF', ink: '#0B2A5C',
+    shades: [['#0047BA', 'Royal'], ['#BFD5F5', 'Ice blue'], ['#002E5D', 'Navy'], ['#A9C6F0', 'Powder blue'], ['#1B5FD1', 'Bright royal'], ['#D2E3FB', 'Frost blue'], ['#003A8C', 'Deep royal'], ['#8FB4EA', 'Sky blue']] },
   { key: 'crimsoncream', label: 'Crimson & Cream', tint: '#9E1B32', dark: '#FF7A8E', darkText: '#FF9DAC', ink: '#4A0D18',
     shades: [['#9E1B32', 'Crimson'], ['#F3E9D2', 'Cream'], ['#7A1426', 'Deep crimson'], ['#E6D6B0', 'Sand'], ['#B8233D', 'Bright crimson'], ['#F8F1E2', 'Ivory'], ['#5E1020', 'Wine'], ['#DCC9A0', 'Wheat']] },
   { key: 'greengold', label: 'Green & Gold', tint: '#1E5631', dark: '#6FCF8C', darkText: '#8FDBA6', ink: '#3A2A00',
@@ -43,6 +43,20 @@ const SHADES = [
 const EVERGREEN_SHADES = ['#2F5D4A', '#0B7A55', '#4F6F58', '#5B6B1F', '#17675F', '#1F4F3F', '#3E7A2E', '#6A6A2A'];
 
 // ───────── color math ─────────
+// No household is white: a near-white shade (light and almost colorless) is mixed with the circle's color until it
+// clearly has some color, and if two shades come out the same, the second gets a little more.
+const chroma = (c) => (Math.max(...c) - Math.min(...c)) / 255;
+const whiteish = (c) => lum(c) > 0.6 && chroma(c) < 0.15;
+function noWhite(list, tint) {
+  const seen = new Set();
+  return list.map((x) => {
+    const c0 = [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
+    let c = c0, t = 0;
+    while ((whiteish(c) || seen.has(hex(c))) && t < 0.9) { t += 0.04; c = c0.map((v, i) => Math.round(v + (tint[i] - v) * t)); }
+    seen.add(hex(c));
+    return hex(c);
+  });
+}
 function hsl(h, s, l) {
   h = ((h % 360) + 360) % 360; s = Math.max(0, Math.min(100, s)) / 100; l = Math.max(0, Math.min(100, l)) / 100;
   const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
@@ -68,7 +82,7 @@ export function theme(key) {
     const T = t.two, dt = unhex(T.dark);
     // dark-mode text on the accent: the darkest of the theme's own colors that reads well on it
     out = { light: { tint: unhex(T.tint), text: unhex(T.tint), on: WHITE }, dark: { tint: dt, text: unhex(T.darkText), on: contrast(dt, [12, 12, 14]) >= 4.5 ? [12, 12, 14] : WHITE },
-      shades: T.shades.map(([c]) => c), labels: T.shades.map(([, l]) => l), ink: T.ink, swatch2: T.shades[1][0] };
+      shades: noWhite(T.shades.map(([c]) => c), unhex(T.tint)), labels: T.shades.map(([, l]) => l), ink: T.ink, swatch2: T.shades[1][0] };
   } else if (t.key === 'evergreen') {
     out = { light: { tint: [47, 93, 74], text: [47, 93, 74], on: WHITE }, dark: { tint: [98, 180, 141], text: [122, 201, 162], on: [8, 28, 20] }, shades: EVERGREEN_SHADES };
   } else {
