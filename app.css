@@ -1008,3 +1008,35 @@ button.yr-songbtn { border: 0; font-family: inherit; }
     radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--hh) 80%, #fff) 0%, var(--hh) 60%, color-mix(in srgb, var(--hh) 75%, #000) 100%); }
 }
 .fam-bub.head .bub-hh { font-size: 14px; }
+
+/* ---------- bubbles with depth: light from the top left, a bright rim, a faint rainbow sheen and a shadow below.
+   With a center household, it comes forward and the others sit a little behind. ---------- */
+.bub-fill { filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.16)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.10)); }
+.bub-fill::before, .bub-fill::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
+/* the shine: a broad soft highlight up top, a small sharp glint, and light bouncing back at the bottom */
+.bub-fill::before { background:
+  radial-gradient(ellipse 40% 17% at 44% 9%, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.16) 55%, rgba(255, 255, 255, 0) 75%),
+  radial-gradient(circle at 22% 22%, rgba(255, 255, 255, 0.95) 0 2.2%, rgba(255, 255, 255, 0) 4.5%),
+  radial-gradient(ellipse 40% 16% at 58% 88%, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0) 70%); }
+/* the rim: a bright edge and a faint rainbow film, like soap */
+.bub-fill::after {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 64%, rgba(255, 255, 255, 0.10) 80%, rgba(255, 255, 255, 0.50) 96%, rgba(255, 255, 255, 0.20) 100%),
+    conic-gradient(from 210deg, rgba(255, 120, 200, 0.28), rgba(120, 200, 255, 0.28), rgba(140, 255, 190, 0.22), rgba(255, 230, 120, 0.26), rgba(255, 120, 200, 0.28));
+  -webkit-mask: radial-gradient(circle, transparent 66%, #000 100%); mask: radial-gradient(circle, transparent 66%, #000 100%);
+  mix-blend-mode: screen; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .bub-fill { filter: drop-shadow(0 12px 14px rgba(0, 0, 0, 0.55)); }
+  :root:not([data-theme="light"]) .bub-fill::before { opacity: 0.7; }
+}
+.fam-bub { transition: scale .35s ease, filter .35s ease; }
+.fam-map:has(.fam-bub.head) .fam-bub:not(.head) { scale: 0.94; filter: saturate(0.82) brightness(0.98); z-index: 1; }
+.fam-map:has(.fam-bub.head) .fam-bub:not(.head) .bub-fill { filter: drop-shadow(0 5px 6px rgba(0, 0, 0, 0.12)); }
+.fam-map .fam-bub.head { scale: 1.05; z-index: 4; }
+.fam-map .fam-bub.head .bub-fill { filter: drop-shadow(0 22px 22px rgba(0, 0, 0, 0.26)) drop-shadow(0 6px 8px rgba(0, 0, 0, 0.16)); }
+.fam-map .fam-bub.head .bub-fill::before { background:
+  radial-gradient(ellipse 42% 18% at 44% 9%, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.18) 55%, rgba(255, 255, 255, 0) 75%),
+  radial-gradient(circle at 22% 21%, rgba(255, 255, 255, 1) 0 2.4%, rgba(255, 255, 255, 0) 4.8%),
+  radial-gradient(ellipse 42% 16% at 58% 88%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 70%); }
+.fam-bub.cel:not(.head) { z-index: 3; }
+@media (prefers-reduced-motion: reduce) { .fam-bub { transition: none; } }
