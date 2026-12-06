@@ -115,10 +115,10 @@ const unhexColor = (x) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
 function rgbToHs([r, g, b]) {
   r /= 255; g /= 255; b /= 255;
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
-  if (!d) return { h: 220, s: 0 };
+  if (!d) return { h: 220, s: 0, l: l * 100 };
   const s = d / (1 - Math.abs(2 * l - 1));
   const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return { h: (h * 60 + 360) % 360, s: s * 100 };
+  return { h: (h * 60 + 360) % 360, s: s * 100, l: l * 100 };
 }
 export function glassVars(key) {
   const t = theme(key), { h, s } = rgbToHs(t.light.tint);
@@ -130,6 +130,19 @@ export function glassVars(key) {
     'glass-glow': c(h - 27, 100, 67), // the glow and the center household's ring
     'glass-ink': c(h - 3, 64, 29), // initials on the white circles
   };
+  // Two-tone colors: the first color is the sky and the glass; the second lights the rim, the edge, the glow and
+  // the center ring. The second color never fills a bubble, so a pale one (light blue, cream, silver) can't wash the
+  // bubbles out to white behind the photos.
+  const def = THEMES.find((x) => x.key === t.key);
+  if (def?.two) {
+    // The second color as itself: a pale one stays pale (icy blue, cream, silver), a strong one stays strong.
+    const two = rgbToHs(unhexColor(def.two.shades[1][0])), c2 = (l) => hsl(two.h, two.s, l).join(' ');
+    const glowL = Math.min(86, Math.max(two.s < 10 ? 74 : 64, two.l));
+    Object.assign(vars, { 'glass-edge': c2(Math.max(58, glowL - 10)), 'glass-rim': c2(Math.min(92, glowL + 8)), 'glass-glow': c2(glowL) });
+  }
+  // Words on the glow (the + button, Save): white, or the deep sky color when the glow is too pale for white.
+  const glow = vars['glass-glow'].split(' ').map(Number);
+  vars['glass-on'] = contrast(glow, WHITE) >= 2.2 ? '255 255 255' : vars['sky-4'];
   return Object.entries(vars).map(([n, v]) => `--${n}: ${v};`).join(' ');
 }
 

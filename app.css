@@ -1092,7 +1092,7 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 :root .fam-view.glass.glass .bub-due, :root .fam-view.glass.glass .bub-badge { box-shadow: 0 0 0 2.5px rgb(var(--sky-3, 12 24 73)); }
 /* zoom: dark glass buttons, the + in bright cyan */
 :root .fam-view.glass.glass .fam-zoom .icon-btn { background: rgba(255, 255, 255, 0.08); color: #fff; border: 1px solid rgba(255, 255, 255, 0.18); box-shadow: 0 4px 14px rgba(0, 0, 20, 0.35); }
-:root .fam-view.glass.glass .fam-zoom .icon-btn[data-zoom="in"] { background: rgb(var(--glass-cyan)); border-color: rgb(255 255 255 / 0.45); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+:root .fam-view.glass.glass .fam-zoom .icon-btn[data-zoom="in"] { background: rgb(var(--glass-cyan)); border-color: rgb(255 255 255 / 0.45); color: rgb(var(--glass-on, 255 255 255)); }
 :root .fam-view.glass.glass .fam-zoom .icon-btn:disabled { opacity: 0.4; }
 :root .fam-view.glass.glass .fam-bub:focus-visible { outline-color: rgb(var(--glass-cyan)); }
 /* Arranging the circles by hand (circle owners): a bar just under the map, and the circles wiggle a little so it's
@@ -1103,7 +1103,7 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .fam-arrange[hidden] { display: none; }
 .fam-arrange div { display: flex; gap: 6px; margin-left: auto; }
 .fam-arrange button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.1); color: #fff; font: inherit; cursor: pointer; }
-.fam-arrange button.on { background: rgb(var(--glass-glow, 86 204 255)); border-color: transparent; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.fam-arrange button.on { background: rgb(var(--glass-glow, 86 204 255)); border-color: transparent; color: rgb(var(--glass-on, 255 255 255)); }
 .fam-arrange button:disabled { opacity: 0.5; }
 .fam-view.arranging .fam-bub { cursor: grab; touch-action: none; animation: fam-wiggle 2.4s ease-in-out infinite; }
 .fam-view.arranging .fam-bub:nth-child(2n) { animation-delay: -1.2s; }
