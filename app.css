@@ -1095,3 +1095,20 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 :root .fam-view.glass.glass .fam-zoom .icon-btn[data-zoom="in"] { background: rgb(var(--glass-cyan)); border-color: rgb(255 255 255 / 0.45); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
 :root .fam-view.glass.glass .fam-zoom .icon-btn:disabled { opacity: 0.4; }
 :root .fam-view.glass.glass .fam-bub:focus-visible { outline-color: rgb(var(--glass-cyan)); }
+/* Arranging the circles by hand (circle owners): a bar just under the map, and the circles wiggle a little so it's
+   clear they can be moved. The one being dragged lifts up. */
+.fam-arrange { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; border-radius: 18px; background: rgb(var(--sky-3, 12 24 73)); color: #fff; font-size: 14px; font-weight: 600;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, 0.16); }
+.fam-arrange[hidden] { display: none; }
+.fam-arrange div { display: flex; gap: 6px; margin-left: auto; }
+.fam-arrange button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.1); color: #fff; font: inherit; cursor: pointer; }
+.fam-arrange button.on { background: rgb(var(--glass-glow, 86 204 255)); border-color: transparent; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.fam-arrange button:disabled { opacity: 0.5; }
+.fam-view.arranging .fam-bub { cursor: grab; touch-action: none; animation: fam-wiggle 2.4s ease-in-out infinite; }
+.fam-view.arranging .fam-bub:nth-child(2n) { animation-delay: -1.2s; }
+.fam-view.arranging .fam-bub.dragging { cursor: grabbing; animation: none; z-index: 9; scale: 1.06; transition: none; }
+.fam-view.arranging .fam-bub.dragging .bub-fill { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 22px 40px rgba(0, 0, 0, 0.5); }
+@keyframes fam-wiggle { 0%, 100% { rotate: -0.6deg; } 50% { rotate: 0.6deg; } }
+@media (prefers-reduced-motion: reduce) { .fam-view.arranging .fam-bub { animation: none; } }
+.fam-zoom [hidden] { display: none !important; }
