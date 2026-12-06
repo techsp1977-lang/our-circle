@@ -109,6 +109,30 @@ export function shades(key) {
 }
 const unhexColor = (x) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
 
+// The family circles' night-sky glass (Family tab), in this circle's color: the same sky, glass, rim and glow in
+// every circle, only the color changes. Worked out from the theme's main color; Navy gives the original design.
+// Returns CSS variables holding "r g b" so the stylesheet can add its own see-through amounts.
+function rgbToHs([r, g, b]) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+  if (!d) return { h: 220, s: 0 };
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: (h * 60 + 360) % 360, s: s * 100 };
+}
+export function glassVars(key) {
+  const t = theme(key), { h, s } = rgbToHs(t.light.tint);
+  const k = Math.min(1.3, Math.max(0.22, s / 50)); // how colorful: Gray stays gray, Navy is the design, bright colors a bit more
+  const sat = (x) => Math.min(100, x * k), c = (hh, ss, ll) => hsl(hh, sat(ss), ll).join(' ');
+  const vars = {
+    'sky-1': c(h - 2, 66, 35), 'sky-2': c(h, 70, 26), 'sky-3': c(h + 2, 72, 17), 'sky-4': c(h + 4, 72, 10), // the sky, middle to edge
+    'glass-mid': c(h - 1, 60, 43), 'glass-deep': c(h + 1, 65, 33), 'glass-edge': c(h - 6, 100, 69), 'glass-rim': c(h - 11, 100, 83), // the glass
+    'glass-glow': c(h - 27, 100, 67), // the glow and the center household's ring
+    'glass-ink': c(h - 3, 64, 29), // initials on the white circles
+  };
+  return Object.entries(vars).map(([n, v]) => `--${n}: ${v};`).join(' ');
+}
+
 let current = DEFAULT_THEME;
 export const currentTheme = () => current;
 
@@ -119,7 +143,7 @@ export function applyTheme(key) {
   const vars = (m) => `--tint: ${rgb(m.tint)}; --tint-text: ${rgb(m.text)}; --on-tint: ${rgb(m.on)}; --tint-soft: ${rgba(m.tint, 0.13)};`;
   let el = document.getElementById('oc-theme');
   if (!el) { el = document.createElement('style'); el.id = 'oc-theme'; document.head.appendChild(el); }
-  el.textContent = `:root { ${vars(t.light)} }
+  el.textContent = `:root { ${vars(t.light)} ${glassVars(t.key)} }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ${vars(t.dark)} } }
 :root[data-theme="dark"] { ${vars(t.dark)} }`;
 }
