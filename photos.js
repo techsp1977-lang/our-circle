@@ -14,12 +14,15 @@ const DISPLAY_PX = 1600, THUMB_PX = 480;
 const ACCEPT = {
   photos: 'image/*,image/heic,image/heif,.heic,.heif',
   videos: 'video/*,video/quicktime,.mov,video/mp4,.mp4',
+  camera: 'image/*',
+  files: 'image/*,video/*,.heic,.heif,.mov,.mp4',
 };
 const fields = {};
 function field(kind) {
   if (fields[kind]?.isConnected) return fields[kind];
   const input = document.createElement('input');
-  input.type = 'file'; input.multiple = true; input.accept = ACCEPT[kind] || ACCEPT.photos;
+  input.type = 'file'; input.multiple = kind !== 'camera'; input.accept = ACCEPT[kind] || ACCEPT.photos;
+  if (kind === 'camera') input.setAttribute('capture', 'environment');
   input.setAttribute('aria-hidden', 'true'); input.tabIndex = -1;
   input.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;';
   document.body.appendChild(input);
@@ -37,7 +40,7 @@ export function pickMedia(kind = 'photos') {
     let settled = false, timer = 0, shown = 0;
     const done = (files) => {
       if (settled) return; settled = true;
-      clearInterval(timer); wait.remove();
+      clearInterval(timer); wait.remove(); window.removeEventListener('focus', back);
       input.onchange = input.oncancel = null;
       resolve(files);
     };
@@ -45,16 +48,19 @@ export function pickMedia(kind = 'photos') {
     input.onchange = () => done([...(input.files || [])]);
     input.oncancel = () => done([]);
     input.click();
-    // Shown just after the picker opens, so it's what you see the moment the picker closes.
-    setTimeout(() => {
-      if (settled) return;
+    // Nothing shows while the phone's own menu (Photo Library / Take Photo / Choose File) is open. The "getting your
+    // photos" card only appears once the picker has closed (the page gets focus back) and the files are still coming.
+    const show = () => {
+      if (settled || shown) return;
       document.body.appendChild(wait); shown = Date.now();
       timer = setInterval(() => {
         const sec = Math.round((Date.now() - shown) / 1000);
         wait.querySelector('[data-sec]').textContent = sec >= 3 ? `${sec}s` : '';
         if (sec >= 20) wait.querySelector('[data-tip]').textContent = `Taking a while? Tap Cancel and pick fewer ${noun} at a time, or turn on Wi-Fi. ${noun === 'photos' ? 'Photos' : 'Videos'} kept in iCloud have to download first.`;
       }, 1000);
-    }, 400);
+    };
+    const back = () => { window.removeEventListener('focus', back); setTimeout(show, 1200); };
+    setTimeout(() => window.addEventListener('focus', back), 300);
   });
 }
 

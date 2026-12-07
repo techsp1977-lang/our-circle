@@ -50,29 +50,27 @@ async function maybeAskUpgrade(app) {
 
 function grid(root, app) {
   const st = app.state;
-  let posts = [], shareOpen = false;
+  let posts = [];
   let render = () => {
     root.innerHTML = `
       <header class="top"><div><div class="eyebrow">${esc(st.circle?.name || '')}</div><h1 class="display">Family Album</h1></div>
-        <button class="btn sm" data-act="share-menu" aria-expanded="${shareOpen}">${icon('plus', 16)} Share</button></header>
-      <div class="share-menu" ${shareOpen ? '' : 'hidden'}>
-        <button class="btn" data-act="share">${icon('image', 18)} Photos</button>
-        <button class="btn ghost" data-act="share-videos">${icon('camera', 18)} Videos</button>
-      </div>
+      </header>
+      <section class="block row-btns album-new">
+        <button class="btn grow" data-act="share">${icon('plus', 16)} Create album</button>
+        <button class="btn ghost grow" data-act="share-videos">${icon('video', 18)} Add video</button>
+      </section>
       ${storageBar(app)}
       ${posts.length ? '' : '<p class="hint pad-x">Photos and videos shared here go to the whole family. Originals are kept at full quality.</p>'}
       <section class="block album-grid">
         ${posts.map((p) => `<a class="album-card" href="#/album/${encodeURIComponent(p.id)}" aria-label="${esc(p.title || 'Untitled')}, ${(p.media || []).length} item${(p.media || []).length === 1 ? '' : 's'}, by ${esc(app.member(p.by)?.name || 'family')}">
           ${tile(p.media?.[0])}
           <span class="album-meta"><b>${esc(p.title || 'Untitled')}</b><small>${(p.media || []).length} · ${shortDate(toISO(new Date(p.at)))}</small></span>
-        </a>`).join('') || `<button class="card empty-card" data-act="share">Share the first photos, like a birthday party or a trip.</button>`}
+        </a>`).join('') || `<button class="card empty-card" data-act="share">Create the first album, like a birthday party or a trip.</button>`}
       </section>`;
   };
   const onClick = (e) => {
-    if (e.target.closest('[data-act="share-menu"]')) { shareOpen = !shareOpen; render(); return; }
-    if (e.target.closest('[data-act="share"], [data-act="share-videos"]')) { shareOpen = false; root.querySelector('.share-menu')?.setAttribute('hidden', ''); }
     if (e.target.closest('[data-act="upgrade"]')) upgradeStorage(app);
-    if (e.target.closest('[data-act="share"]')) sharePhotos(app);
+    if (e.target.closest('[data-act="share"]')) sharePhotos(app, null);
     if (e.target.closest('[data-act="share-videos"]')) sharePhotos(app, 'videos');
     if (e.target.closest('[data-act="year"]')) import('./yearvideo.js').then((m) => m.openYearVideo(app));
   };
@@ -97,60 +95,50 @@ function grid(root, app) {
   return { destroy: () => { unsub(); off(); more?.disconnect(); root.removeEventListener('click', onClick); } };
 }
 
-// After picking: the photos are already uploading. Previews of everything chosen (each with its own progress),
-// remove any or pick more, and add a title and caption while it works. Resolves with { title, caption } or null.
-function compose(batch, setListener, { title = '', withTitle = true } = {}) {
+// The upload sheet. No previews: just the buttons to pick from (Photos, Camera, Files, Video), how many are chosen,
+// and one progress bar. Anything picked starts uploading straight away while the title is typed.
+// Resolves with { title, caption } or null.
+const PICKS = [['photos', 'image', 'Photos'], ['camera', 'camera', 'Camera'], ['files', 'file', 'Files'], ['videos', 'video', 'Video']];
+function compose(batch, setListener, { title = '', withTitle = true, heading = '' } = {}) {
   return new Promise((resolve) => {
-    // Previews are the small copies made for each photo (never the full-size originals, which use a lot of memory).
-    const prev = (j) => String(j.file.type).startsWith('video') ? `<span class="pick-vid"><i aria-hidden="true">▶</i><small>${esc(fmtSize(j.file.size || 0))}</small></span>`
-      : j.preview ? `<img src="${j.preview}" alt="" decoding="async">` : '<span class="pick-wait-ic"><span class="spinner" aria-hidden="true"></span></span>';
     const wrap = document.createElement('div');
     wrap.className = 'sheet-wrap compose-sheet';
-    wrap.innerHTML = `<form class="sheet" role="dialog" aria-modal="true" aria-label="Share with the family">
-      <div class="sheet-head"><h2 id="ch"></h2><button type="button" class="icon-btn" data-x aria-label="Cancel">${icon('x')}</button></div>
-      <p class="muted small" id="cs" aria-live="polite"></p>
-      <div class="pick-grid" id="pg"></div>
-      ${withTitle ? `<label class="field" for="ct"><span>What is it?</span><input id="ct" required placeholder="Grace's birthday party" value="${esc(title)}"></label>
+    wrap.innerHTML = `<form class="sheet" role="dialog" aria-modal="true" aria-labelledby="ch">
+      <div class="sheet-head"><h2 id="ch">${esc(heading || (withTitle ? 'Create album' : 'Add to album'))}</h2><button type="button" class="icon-btn" data-x aria-label="Cancel">${icon('x')}</button></div>
+      <div class="pick-btns">${PICKS.map(([k, ic, label]) => `<button type="button" class="pick-btn" data-more="${k}">${icon(ic, 22)}<small>${label}</small></button>`).join('')}</div>
+      <div class="pick-sum" aria-live="polite"><span id="cs" class="small"></span><span class="progress" id="cp" hidden><i style="width:0%"></i></span><button type="button" class="btn sm ghost" id="cu" hidden>Undo last pick</button></div>
+      ${withTitle ? `<label class="field" for="ct"><span>Album name</span><input id="ct" required placeholder="Grace's birthday party" value="${esc(title)}"></label>
       <label class="field" for="cc"><span>Caption (optional)</span><textarea id="cc" rows="2"></textarea></label>` : ''}
       <div class="sheet-actions"><span></span><button class="btn" type="submit" id="go"></button></div>
     </form>`;
-    const grid = wrap.querySelector('#pg');
-    let shown = [];
-    const paintGrid = () => {
-      shown = batch.live();
-      grid.innerHTML = shown.map((j, i) => `<span class="pick" data-i="${i}">
-          <span class="pick-pic">${prev(j)}</span>
-          <span class="pick-bar" aria-hidden="true"><i></i></span><span class="pick-ok" aria-hidden="true">${icon('check', 14)}</span><span class="pick-bad" aria-hidden="true">!</span>
-          <button type="button" class="pick-x" data-rm="${i}" aria-label="Remove ${esc(j.file.name || 'this one')}">${icon('x', 14)}</button></span>`).join('')
-        + `<button type="button" class="pick add" data-more="photos" aria-label="Add more photos">${icon('plus', 22)}<small>Photos</small></button>`
-        + `<button type="button" class="pick add" data-more="videos" aria-label="Add videos">${icon('plus', 22)}<small>Videos</small></button>`;
+    const picks = []; // each pick's jobs, so the last one can be undone
+    const count = (l) => {
+      const v = l.filter((j) => String(j.file.type).startsWith('video')).length, ph = l.length - v;
+      return [ph && `${ph} photo${ph === 1 ? '' : 's'}`, v && `${v} video${v === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
     };
     const update = () => {
-      if (batch.live().length !== shown.length) paintGrid();
-      grid.querySelectorAll('.pick[data-i]').forEach((el) => {
-        const j = shown[+el.dataset.i];
-        if (j.preview && !el.querySelector('.pick-pic img')) el.querySelector('.pick-pic').innerHTML = prev(j);
-        el.querySelector('.pick-bar i').style.width = Math.round(j.progress * 100) + '%';
-        el.classList.toggle('done', j.status === 'done');
-        el.classList.toggle('failed', j.status === 'failed');
-      });
-      const p = batch.progress();
-      wrap.querySelector('#ch').textContent = `${p.total} ${p.total === 1 ? 'item' : 'items'}`;
-      wrap.querySelector('#cs').textContent = !p.total ? 'Nothing picked.' : p.done >= p.total ? 'All uploaded.' : `Uploading now (${p.done} of ${p.total} done). You don't have to wait: tap ${withTitle ? 'Share' : 'Add'} and each photo is saved as it finishes.`;
+      const l = batch.live(), p = batch.progress();
+      wrap.querySelector('#cs').textContent = !p.total ? 'Tap a button above to choose photos or a video.'
+        : `${count(l)} chosen. ` + (p.done >= p.total ? (p.failed ? `${p.failed} didn't upload; you can try again after.` : 'All uploaded.') : `Uploading (${p.done} of ${p.total} done). You don't have to wait.`);
+      const bar = wrap.querySelector('#cp');
+      bar.hidden = !p.total; bar.querySelector('i').style.width = Math.max(2, Math.round(p.frac * 100)) + '%';
+      wrap.querySelector('#cu').hidden = !picks.some((g) => g.some((j) => j.status !== 'removed'));
       const go = wrap.querySelector('#go');
-      go.textContent = `${withTitle ? 'Share' : 'Add'} ${p.total}`;
+      go.textContent = withTitle ? 'Create album' : `Add ${p.total || ''}`.trim();
       go.disabled = !p.total;
     };
     const finish = (v) => { setListener(null); wrap.remove(); resolve(v); };
-    paintGrid(); update();
+    const take = (files) => { if (!files.length) return; const before = new Set(batch.live()); batch.add(files); picks.push(batch.live().filter((j) => !before.has(j))); };
+    const first = batch.live();
+    if (first.length) picks.push(first);
+    update();
     setListener(update);
     document.body.appendChild(wrap);
     wrap.addEventListener('click', async (e) => {
       if (e.target === wrap || e.target.closest('[data-x]')) { batch.cancel(); batch.release(); return finish(null); }
-      const rm = e.target.closest('[data-rm]');
-      if (rm) return batch.remove(shown[+rm.dataset.rm]);
+      if (e.target.closest('#cu')) { const g = picks.pop() || []; g.forEach((j) => { if (j.status !== 'removed') batch.remove(j); }); return update(); }
       const more = e.target.closest('[data-more]');
-      if (more) { const got = await pickMedia(more.dataset.more || 'photos'); if (got.length) batch.add(got); }
+      if (more) take(await pickMedia(more.dataset.more || 'photos'));
     });
     wrap.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -164,8 +152,8 @@ function compose(batch, setListener, { title = '', withTitle = true } = {}) {
 // tap Share (or Add), without waiting for the uploads; saveAsTheyFinish() takes it from there.
 async function pickAndUpload(app, opts, kind = 'photos') {
   if (app.state.circle?.paused) { toast(pausedText(app.state.circle, app.isAdmin()), 9000); return null; }
-  const picked = await pickMedia(kind);
-  if (!picked.length) return null;
+  const picked = kind ? await pickMedia(kind) : [];
+  if (kind && !picked.length) return null;
   const hub = { fn: null };
   const batch = startBatch(app, picked, () => hub.fn?.());
   const r = await compose(batch, (fn) => { hub.fn = fn; }, opts);
@@ -197,8 +185,8 @@ function saveAsTheyFinish(app, { batch, hub }, albumPath) {
   hub.fn();
 }
 
-async function sharePhotos(app, kind = 'photos') {
-  const r = await pickAndUpload(app, {}, kind);
+async function sharePhotos(app, kind = null) {
+  const r = await pickAndUpload(app, kind === 'videos' ? { heading: 'Add video' } : {}, kind);
   if (!r) return;
   try {
     // The album is made right away and opens; photos appear in it as they finish uploading.
@@ -220,10 +208,10 @@ function post(root, app, id) {
         <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${esc(app.member(p.by)?.name || '')} · ${shortDate(toISO(new Date(p.at)))} · ${items.length} item${items.length === 1 ? '' : 's'}</div></div>
         ${can ? `<button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit')}</button>` : ''}</header>
       ${p.caption ? `<p class="pad-x">${esc(p.caption)}</p>` : ''}
+      <section class="block row-btns album-new"><button class="btn grow" data-act="add">${icon('plus', 16)} Add photos</button><button class="btn ghost grow" data-act="add-videos">${icon('video', 18)} Add video</button></section>
       <section class="block photo-wall">
         ${items.map((m, i) => `<button class="wall-item" data-open="${i}" aria-label="Open ${mediaKind(m) === 'video' ? 'video' : 'photo'} ${i + 1} of ${items.length}">${tile(m, 'wall-img')}</button>`).join('') || '<p class="hint">Photos are on their way. They show up here as each one finishes uploading.</p>'}
-      </section>
-      <section class="block row-btns"><button class="btn ghost grow" data-act="add">${icon('plus', 16)} Add photos</button><button class="btn ghost grow" data-act="add-videos">${icon('plus', 16)} Add videos</button></section>`;
+      </section>`;
   };
   const onClick = async (e) => {
     const open = e.target.closest('[data-open]');
@@ -246,7 +234,7 @@ function post(root, app, id) {
       await S.update(app.path('album/' + id), { title: r.title, caption: r.caption });
     }
     if (b.dataset.act === 'add' || b.dataset.act === 'add-videos') {
-      const r = await pickAndUpload(app, { title: p.title, withTitle: false }, b.dataset.act === 'add-videos' ? 'videos' : 'photos');
+      const r = await pickAndUpload(app, { title: p.title, withTitle: false, heading: 'Add to ' + (p.title || 'album') }, b.dataset.act === 'add-videos' ? 'videos' : 'photos');
       if (!r) return;
       saveAsTheyFinish(app, r, app.path('album/' + id));
     }
