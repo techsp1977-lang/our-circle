@@ -126,9 +126,18 @@ export const billing = onCall({ region: 'us-central1', cors: EMULATOR ? true : [
         ...(c.billing?.customer ? { customer: c.billing.customer } : req.auth.token.email ? { customer_email: req.auth.token.email } : {}),
       };
       // Buyers tick "I agree to the Terms" when Stripe has a Terms link on file; without one Stripe refuses it, so try once more.
+      const session = async (q) => {
+        try { return await stripe('/checkout/sessions', { ...q, consent_collection: { terms_of_service: 'required' } }); }
+        catch (e) { return stripe('/checkout/sessions', q); }
+      };
       let s;
-      try { s = await stripe('/checkout/sessions', { ...p, consent_collection: { terms_of_service: 'required' } }); }
-      catch (e) { s = await stripe('/checkout/sessions', p); }
+      try { s = await session(p); }
+      catch (e) {
+        // A saved customer from the other Stripe mode (sandbox vs live) or a deleted one: start a fresh customer.
+        if (!p.customer) throw e;
+        const { customer, ...q } = p;
+        s = await session(req.auth.token.email ? { ...q, customer_email: req.auth.token.email } : q);
+      }
       return { url: s.url };
     }
     case 'portal': {
