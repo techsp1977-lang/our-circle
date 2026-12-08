@@ -2,7 +2,13 @@
 // "Download original"; the album itself shows quick-loading previews.
 import * as S from './store.js';
 import { esc, icon, sheet, toast, fmtSize, confirmBox, safeUrl, mediaKind, why } from './ui.js';
-import { shortDate, toISO } from './dates.js';
+import { shortDate, longDate, toISO, today, parse } from './dates.js';
+
+// When the photos were taken: an album can be dated to the day it happened (a party last summer), not the day it was
+// shared. The date sets "at" (noon that day), so albums sort by when things happened and the year video finds them.
+const atFor = (iso) => parse(iso).getTime() + 12 * 3600e3;
+const dayOf = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : toISO(new Date(p.at)));
+const dayText = (p) => { const d = dayOf(p); return d.slice(0, 4) === today().slice(0, 4) ? shortDate(d) : longDate(d); };
 import { pickMedia, startBatch, progressCard, MAX_PICK } from './photos.js';
 import { pausedText, planState, fmtGB, PLANS } from './plans.js';
 import { upgradeStorage } from './manage.js';
@@ -64,7 +70,7 @@ function grid(root, app) {
       <section class="block album-grid">
         ${posts.map((p) => `<a class="album-card" href="#/album/${encodeURIComponent(p.id)}" aria-label="${esc(p.title || 'Untitled')}, ${(p.media || []).length} item${(p.media || []).length === 1 ? '' : 's'}, by ${esc(app.member(p.by)?.name || 'family')}">
           ${tile(p.media?.[0])}
-          <span class="album-meta"><b>${esc(p.title || 'Untitled')}</b><small>${(p.media || []).length} · ${shortDate(toISO(new Date(p.at)))}</small></span>
+          <span class="album-meta"><b>${esc(p.title || 'Untitled')}</b><small>${(p.media || []).length} · ${dayText(p)}</small></span>
         </a>`).join('') || `<button class="card empty-card" data-act="share">Create the first album, like a birthday party or a trip.</button>`}
       </section>`;
   };
@@ -108,6 +114,7 @@ function compose(batch, setListener, { title = '', withTitle = true, heading = '
       <div class="pick-btns">${PICKS.map(([k, ic, label]) => `<button type="button" class="pick-btn" data-more="${k}">${icon(ic, 22)}<small>${label}</small></button>`).join('')}</div>
       <div class="pick-sum" aria-live="polite"><span id="cs" class="small"></span><span class="progress" id="cp" hidden><i style="width:0%"></i></span><button type="button" class="btn sm ghost" id="cu" hidden>Undo last pick</button></div>
       ${withTitle ? `<label class="field" for="ct"><span>Album name</span><input id="ct" required placeholder="Grace's birthday party" value="${esc(title)}"></label>
+      <label class="field" for="cd"><span>Date it happened</span><input id="cd" type="date" required value="${today()}" max="${today()}"></label>
       <label class="field" for="cc"><span>Caption (optional)</span><textarea id="cc" rows="2"></textarea></label>` : ''}
       <div class="sheet-actions"><span></span><button class="btn" type="submit" id="go"></button></div>
     </form>`;
@@ -143,7 +150,7 @@ function compose(batch, setListener, { title = '', withTitle = true, heading = '
     wrap.addEventListener('submit', (e) => {
       e.preventDefault();
       if (!batch.live().length) return;
-      finish({ title: wrap.querySelector('#ct')?.value.trim() || title, caption: wrap.querySelector('#cc')?.value.trim() || '' });
+      finish({ title: wrap.querySelector('#ct')?.value.trim() || title, caption: wrap.querySelector('#cc')?.value.trim() || '', date: wrap.querySelector('#cd')?.value || '' });
     });
   });
 }
@@ -190,7 +197,10 @@ async function sharePhotos(app, kind = null) {
   if (!r) return;
   try {
     // The album is made right away and opens; photos appear in it as they finish uploading.
-    const id = await S.add(app.path('album'), { title: r.title, caption: r.caption, by: app.state.me, at: Date.now(), media: [] });
+    const date = r.date || today();
+    const id = await S.add(app.path('album'), { title: r.title, caption: r.caption, by: app.state.me, at: Date.now(), createdAt: Date.now(), date, media: [] });
+    // Saved as "now" first (so the family's "new album" notification goes out), then moved to the day it happened.
+    if (date !== today()) S.update(app.path('album/' + id), { at: atFor(date) }).catch(() => {});
     saveAsTheyFinish(app, r, app.path('album/' + id));
     app.go('#/album/' + encodeURIComponent(id));
   } catch (e) { console.error(e); r.batch.cancel(); toast('The album could not be saved. Check your connection and try again.'); }
@@ -205,7 +215,7 @@ function post(root, app, id) {
     const items = p.media || [];
     root.innerHTML = `
       <header class="top"><a class="icon-btn" href="#/album" data-back="#/album" aria-label="Back">${icon('back')}</a>
-        <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${esc(app.member(p.by)?.name || '')} · ${shortDate(toISO(new Date(p.at)))} · ${items.length} item${items.length === 1 ? '' : 's'}</div></div>
+        <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${esc(app.member(p.by)?.name || '')} · ${dayText(p)} · ${items.length} item${items.length === 1 ? '' : 's'}</div></div>
         ${can ? `<button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit')}</button>` : ''}</header>
       ${p.caption ? `<p class="pad-x">${esc(p.caption)}</p>` : ''}
       <section class="block row-btns album-new"><button class="btn grow" data-act="add">${icon('plus', 16)} Add photos</button><button class="btn ghost grow" data-act="add-videos">${icon('video', 18)} Add video</button></section>
@@ -225,13 +235,15 @@ function post(root, app, id) {
       const r = await sheet({ title: 'Edit album', danger: 'Delete album', fields: [
         { name: 'title', label: 'Title', value: p.title, required: true },
         { name: 'caption', label: 'Caption', type: 'textarea', rows: 2, value: p.caption || '' },
+        { name: 'date', label: 'Date it happened', type: 'date', value: dayOf(p) },
       ] });
       if (!r) return;
       if (r.__danger) {
         if (await confirmBox('Delete this album?', 'It will be removed for everyone.', 'Delete')) { await S.del(app.path('album/' + id)); app.go('#/album'); }
         return;
       }
-      await S.update(app.path('album/' + id), { title: r.title, caption: r.caption });
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.date <= today() ? r.date : dayOf(p);
+      await S.update(app.path('album/' + id), { title: r.title, caption: r.caption, ...(d !== dayOf(p) ? { date: d, at: atFor(d) } : {}) });
     }
     if (b.dataset.act === 'add' || b.dataset.act === 'add-videos') {
       const r = await pickAndUpload(app, { title: p.title, withTitle: false, heading: 'Add to ' + (p.title || 'album') }, b.dataset.act === 'add-videos' ? 'videos' : 'photos');

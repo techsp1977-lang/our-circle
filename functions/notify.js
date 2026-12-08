@@ -185,7 +185,7 @@ export const chatMessageCreated = onDocumentCreated({
 export const albumCreated = onDocumentCreated({
   document: 'circles/{cid}/album/{pid}', region: 'us-central1', maxInstances: 3, memory: '256MiB', serviceAccount: BG_SA,
 }, async (e) => {
-  const a = e.data?.data(); if (!a || Date.now() - (a.at || 0) > FRESH_MS) return;
+  const a = e.data?.data(); if (!a || Date.now() - (a.createdAt || a.at || 0) > FRESH_MS) return;
   const db = getFirestore(), members = await membersOf(db.doc(`circles/${e.params.cid}`));
   const who = members[a.by]?.name || 'Someone';
   await deliver(db, members, Object.keys(members).filter((id) => id !== a.by), {
