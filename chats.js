@@ -1,6 +1,6 @@
 // Chats list and a single conversation.
 import * as S from './store.js';
-import { esc, icon, face, toast, fmtSize, listJoin, names, safeUrl, mediaKind, hhColor, hhInk, hhEdge, sheet, why } from './ui.js';
+import { esc, icon, face, toast, fmtSize, listJoin, names, safeUrl, mediaKind, hhColor, hhInk, hhEdge, sheet, why, confirmBox } from './ui.js';
 import { ago } from './dates.js';
 import { pausedText } from './plans.js';
 import { pushCard, pushCardClick } from './push.js';
@@ -8,6 +8,26 @@ import { pushCard, pushCardClick } from './push.js';
 // Reactions on a message: one per person (tap another to change it, the same one again to remove it).
 // The security rules accept only these, so keep the two lists the same.
 export const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
+
+// Links in a message open in a new tab. Works on already-escaped text, so nothing else can sneak in.
+export function linkify(escaped) {
+  return escaped.replace(/\b(https?:\/\/[^\s<]+|www\.[^\s<]+\.[^\s<]+)/gi, (m) => {
+    const tail = (m.match(/[.,!?;:)\]]+$/) || [''])[0], link = tail ? m.slice(0, -tail.length) : m;
+    const href = /^https?:/i.test(link) ? link : 'https://' + link;
+    return `<a href="${href}" target="_blank" rel="noopener noreferrer">${link}</a>${tail}`;
+  });
+}
+// "Today 3:44 PM", "Yesterday 9:10 AM", "Mon 7:02 PM" (this week), else "Nov 28, 7:02 PM".
+export function when(at) {
+  const d = new Date(at), now = new Date(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 864e5);
+  if (days === 0) return 'Today ' + t;
+  if (days === 1) return 'Yesterday ' + t;
+  if (days > 1 && days < 7) return d.toLocaleDateString([], { weekday: 'short' }) + ' ' + t;
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) }) + ', ' + t;
+}
+const isMuted = (app, id) => !!app.state.prefs?.muted?.[id];
 
 export function chatTitle(app, c) {
   if (c.kind === 'everyone') return 'Everyone';
@@ -40,7 +60,7 @@ function list(root, app) {
             ${lead}
             <span class="li-main"><span class="li-title">${names(chatTitle(app, c))}${c.kind === 'household' || c.kind === 'group' ? `<small class="muted"> · ${(c.memberIds || []).length} people</small>` : ''}</span>
             <span class="li-sub ${unread ? 'strong' : ''}">${c.lastText ? esc(who + c.lastText) : 'No messages yet'}</span></span>
-            <span class="li-when">${c.lastText ? ago(c.lastAt) : ''}${unread ? '<i class="unread" aria-label="unread"></i>' : ''}</span>
+            <span class="li-when">${isMuted(app, c.id) ? `<span class="muted-ic" aria-label="Muted">${icon('belloff', 14)}</span>` : ''}${c.lastText ? ago(c.lastAt) : ''}${unread ? '<i class="unread" aria-label="unread"></i>' : ''}</span>
           </a>`;
         }).join('')}
       </div></section>
@@ -50,10 +70,14 @@ function list(root, app) {
     if (e.target.closest('[data-act="new-chat"]')) {
       // Pick one person for a private chat, or several for a group (a name is asked for only then).
       const people = Object.values(st.members).filter((m) => m.id !== st.me).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      const r = await sheet({ title: 'New message', submit: 'Start', fields: [
-        { name: 'ids', label: 'Who to message?', type: 'checks', value: [], options: people.map((m) => ({ value: m.id, label: m.name })) },
-        { name: 'name', label: 'Group name (if you picked more than one person)', placeholder: 'Siblings' },
-      ] });
+      // The group name only shows once two or more people are picked (and never pops the keyboard over the list).
+      const r = await sheet({ title: 'New message', submit: 'Start chat', fields: [
+        { name: 'ids', label: 'Who do you want to message?', type: 'checks', value: [], options: people.map((m) => ({ value: m.id, label: m.name })) },
+        { name: 'name', label: 'Group name (optional)', placeholder: 'Siblings', hidden: true },
+      ], onOpen: (form) => {
+        const nameField = form.elements.name.closest('.field');
+        form.addEventListener('change', () => { nameField.style.display = form.querySelectorAll('input[name="ids"]:checked').length > 1 ? '' : 'none'; });
+      } });
       if (!r || !r.ids.length) return;
       try { app.go('#/chat/' + encodeURIComponent(await app.chatFor(r.ids, r.ids.length > 1 ? { name: r.name || listJoin(r.ids.map((id) => app.member(id)?.name).filter(Boolean)), kind: 'group' } : {}))); }
       catch (er) { toast(why("That chat couldn't be started.", er), 8000); }
@@ -87,6 +111,7 @@ function conversation(root, app, chatId) {
       <header class="convo-head">
         <a class="icon-btn" href="#/chats" data-back="#/chats" aria-label="Back">${icon('back')}</a>
         <div class="convo-title"><b id="ct"></b><small id="cs"></small></div>
+        <button type="button" class="icon-btn" id="mute"></button>
       </header>
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <div class="pending" id="pending" hidden></div>
@@ -114,13 +139,23 @@ function conversation(root, app, chatId) {
     if (hh) { convo.style.setProperty('--chat', hhColor(hh)); convo.style.setProperty('--chat-ink', hhInk(hh)); convo.style.setProperty('--chat-edge', hhEdge(hh)); } else { convo.style.removeProperty('--chat'); convo.style.removeProperty('--chat-ink'); convo.style.removeProperty('--chat-edge'); }
     const names = c.kind === 'everyone' ? 'The whole family' : listJoin((c.memberIds || []).map((id) => (id === st.me ? 'You' : app.member(id)?.name)).filter(Boolean));
     root.querySelector('#cs').textContent = names;
+    const mb = root.querySelector('#mute'), m = isMuted(app, chatId);
+    mb.innerHTML = icon(m ? 'belloff' : 'bell', 20);
+    mb.setAttribute('aria-label', m ? 'Muted. Tap to get notifications for this chat again' : 'Mute notifications for this chat');
+    mb.classList.toggle('on', m);
   };
+  root.querySelector('#mute').addEventListener('click', async () => {
+    const m = !isMuted(app, chatId);
+    st.prefs = { ...(st.prefs || {}), muted: { ...(st.prefs?.muted || {}), [chatId]: m } }; head();
+    try { await S.set('users/' + st.uid, { prefs: st.prefs }, true); toast(m ? 'Muted. No notifications from this chat on your phones.' : 'Notifications for this chat are back on.'); }
+    catch (e) { toast(why("That setting didn't save.", e), 6000); }
+  });
 
   const media = (m) => (m.media || []).map((f) => {
     const kind = mediaKind(f), isImg = kind === 'image', isVid = kind === 'video';
-    const url = safeUrl(f.url);
+    const url = safeUrl(f.url), view = safeUrl(f.display || f.url), small = safeUrl(f.thumb || f.display || f.url);
     return `<div class="media">
-      ${isImg ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="${esc(f.name)}" loading="lazy"></a>` : ''}
+      ${isImg ? `<a href="${esc(view)}" target="_blank" rel="noopener"><img src="${esc(small)}" alt="${esc(f.name)}" loading="lazy" decoding="async"${f.w ? ` width="${+f.w}" height="${+f.h}"` : ''}></a>` : ''}
       ${isVid ? `<video src="${esc(url)}" controls playsinline preload="metadata"></video>` : ''}
       ${!isImg && !isVid ? `<span class="file">${esc(f.name)}</span>` : ''}
       <a class="dl" href="${esc(url)}" download="${esc(f.name)}" target="_blank" rel="noopener">${icon('download', 14)} Original · ${fmtSize(f.size)}</a>
@@ -149,13 +184,13 @@ function conversation(root, app, chatId) {
       const showWho = !mine && (prev?.by !== m.by || m.at - prev.at > 600000);
       const gap = !prev || m.at - prev.at > 3600000;
       prev = m;
-      return `${gap ? `<div class="stamp">${new Date(m.at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>` : ''}
+      return `${gap ? `<div class="stamp">${esc(when(m.at))}</div>` : ''}
       <div class="msg ${mine ? 'mine' : ''}" data-mid="${esc(m.id)}">
         ${!mine ? (showWho ? face(who || { name: '?' }, 'sm') : '<span class="face-gap"></span>') : ''}
         <div class="bubble-wrap">${showWho ? `<small class="who">${esc(who?.name || '')}</small>` : ''}
-          <div class="bubble">${m.text ? `<p>${esc(m.text)}</p>` : ''}${media(m)}</div>${reacts(m)}</div>
+          <div class="bubble">${m.text ? `<p>${linkify(esc(m.text))}</p>` : ''}${media(m)}</div>${reacts(m)}</div>
       </div>`;
-    }).join('') : '<p class="hint center pad">Say hello. Messages stay here for the family.</p>';
+    }).join('') + sendingHTML() : (sendingHTML() || '<p class="hint center pad">Say hello. Messages stay here for the family.</p>');
     const back = anchorId && box.querySelector(`.msg[data-mid="${CSS.escape(anchorId)}"]`);
     if (back) box.scrollTop += back.getBoundingClientRect().top - box.getBoundingClientRect().top - anchorOff;
     else if (nearBottom || !box.dataset.init) { box.scrollTop = box.scrollHeight; box.dataset.init = '1'; }
@@ -167,6 +202,12 @@ function conversation(root, app, chatId) {
     lastMarked = c.lastAt;
     S.update(app.path('chats/' + chatId), { ['reads.' + st.me]: Date.now() }).catch(() => {});
   };
+
+  // Messages with photos show straight away as a "Sending" bubble with the pictures and progress, until they're saved.
+  const sendingNow = [];
+  const sendingHTML = () => sendingNow.map((x) => `<div class="msg mine sending"><div class="bubble-wrap"><div class="bubble">
+      ${x.text ? `<p>${esc(x.text)}</p>` : ''}${x.pics.length ? `<div class="send-pics">${x.pics.map((u) => (u ? `<img src="${u}" alt="">` : `<span class="send-vid">${icon('image', 20)}</span>`)).join('')}</div>` : ''}
+      <small class="send-state">${x.failed ? "Didn't send" : `Sending… ${Math.round(x.p * 100)}%`}</small></div></div></div>`).join('');
 
   const showPending = () => {
     pending.hidden = !files.length;
@@ -186,13 +227,16 @@ function conversation(root, app, chatId) {
     if (!text && !files.length) return;
     const sending = files;
     ta.value = ''; ta.style.height = 'auto'; files = []; showPending();
-    if (sending.length) { pending.hidden = false; pending.textContent = 'Uploading originals… 0%'; }
+    const item = sending.length ? { text, p: 0, pics: sending.map((f) => (String(f.type).startsWith('image/') ? URL.createObjectURL(f) : '')) } : null;
+    if (item) { sendingNow.push(item); renderMsgs(); box.scrollTop = box.scrollHeight; }
+    const bar = () => { const el = box.querySelectorAll('.msg.sending .send-state')[sendingNow.indexOf(item)]; if (el) el.textContent = `Sending… ${Math.round(item.p * 100)}%`; };
     try {
-      await app.send(chatId, text, sending, (p) => { pending.textContent = `Uploading originals… ${Math.round(p * 100)}%`; });
+      await app.send(chatId, text, sending, (p) => { item.p = p; bar(); });
     } catch (err) {
-      console.error(err); ta.value = text; toast('Message did not send. Check your connection and try again.');
+      console.error(err); if (!ta.value) ta.value = text; if (item) files = sending; showPending();
+      toast('Message did not send. Check your connection and tap Send again.', 8000);
     }
-    pending.hidden = true;
+    if (item) { sendingNow.splice(sendingNow.indexOf(item), 1); item.pics.forEach((u) => u && URL.revokeObjectURL(u)); renderMsgs(); }
   };
 
   // ───────── reactions: long-press (or right-click) a message for the bar; double-tap for a quick ❤️ ─────────
@@ -206,6 +250,17 @@ function conversation(root, app, chatId) {
     try { same ? await S.removeField(msgPath(id), 'reactions.' + st.me) : await S.update(msgPath(id), { ['reactions.' + st.me]: emoji }); }
     catch (e) { toast(why("That reaction didn't save.", e), 6000); }
   };
+  // Delete your own message for everyone (and its photos). If it was the last message, the chat list says so.
+  const removeMsg = async (m) => {
+    if (!(await confirmBox('Delete this message?', 'It will be removed for everyone in this chat.', 'Delete'))) return;
+    try {
+      await S.del(msgPath(m.id));
+      (m.media || []).forEach((f) => [f.url, f.display, f.thumb].filter(Boolean).forEach((u) => S.removeFile(u).catch(() => {})));
+      const c = st.chats[chatId];
+      if (c && c.lastBy === st.me && (c.lastAt || 0) <= (m.at || 0) + 2000) await S.update(app.path('chats/' + chatId), { lastText: 'Deleted a message', lastBy: st.me }).catch(() => {});
+      toast('Message deleted.');
+    } catch (e) { toast(why("That message couldn't be deleted.", e), 8000); }
+  };
   const closeBar = () => document.querySelectorAll('.react-wrap').forEach((w) => w.remove());
   const openBar = (id, bubble) => {
     closeBar();
@@ -217,6 +272,7 @@ function conversation(root, app, chatId) {
     wrap.innerHTML = `<div class="react-bar" role="menu" aria-label="React to this message">
       ${REACTIONS.map((e) => `<button type="button" role="menuitem" data-emo="${e}" class="${m.reactions?.[st.me] === e ? 'on' : ''}" aria-label="React ${e}">${e}</button>`).join('')}
       ${m.text ? `<button type="button" role="menuitem" class="copy" data-copy aria-label="Copy text">${icon('copy', 18)}</button>` : ''}
+      ${m.by === st.me ? `<button type="button" role="menuitem" class="copy del" data-del aria-label="Delete this message">${icon('trash', 18)}</button>` : ''}
     </div>`;
     document.body.appendChild(wrap);
     const bar = wrap.firstElementChild, r = bubble.getBoundingClientRect(), bw = bar.offsetWidth, bh = bar.offsetHeight;
@@ -228,6 +284,7 @@ function conversation(root, app, chatId) {
       if (b?.dataset.emo) react(id, b.dataset.emo);
       if (b?.hasAttribute('data-copy')) { try { await navigator.clipboard.writeText(m.text); toast('Copied.'); } catch (er) { toast("Couldn't copy on this phone."); } }
       closeBar();
+      if (b?.hasAttribute('data-del')) removeMsg(m);
     });
     bar.querySelector('button')?.focus({ preventScroll: true });
     wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBar(); });
@@ -274,11 +331,17 @@ function conversation(root, app, chatId) {
     });
   };
   listen();
+  // While this chat is on screen, the server skips buzzing this person's phones for it (see functions/notify.js).
+  const viewing = (on) => S.set('users/' + st.uid, { viewing: on ? { chatId, at: Date.now() } : null }, true).catch(() => {});
+  const beat = () => viewing(document.visibilityState === 'visible');
+  const beatT = setInterval(() => { if (document.visibilityState === 'visible') viewing(true); }, 45000);
+  document.addEventListener('visibilitychange', beat);
+  beat();
   box.addEventListener('scroll', () => {
     if (loadingOlder || box.scrollTop > 150 || msgs.length < shown) return;
     loadingOlder = true; shown += PAGE; listen();
   }, { passive: true });
   const off = app.on(() => { head(); markRead(); });
   head();
-  return { destroy: () => { unsub(); off(); closeBar(); } };
+  return { destroy: () => { unsub(); off(); closeBar(); clearInterval(beatT); document.removeEventListener('visibilitychange', beat); viewing(false); } };
 }

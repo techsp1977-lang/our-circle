@@ -36,13 +36,33 @@ export function mount(root, app) {
 
     root.innerHTML = `
       <header class="top">
-        <div><div class="eyebrow">${esc(me.name)}'s circle</div>
+        <div>
           <h1 class="display"><button class="circle-switch" data-act="switch" aria-label="${esc(st.circle?.name || 'Our family')}. Switch circles">${esc(st.circle?.name || 'Our family')}<span class="chev" aria-hidden="true">${icon('next', 18)}</span></button></h1></div>
         <div class="top-btns">
           ${app.isAdmin() || app.runsAny() ? `<a class="icon-btn" href="#/manage" aria-label="${app.isAdmin() ? 'Family' : 'Household'} settings">${icon('gear')}</a>` : ''}
         </div>
       </header>
       ${planNotice(app)}
+      ${setup ? setupCard(setup) : ''}
+      ${hasWords(app) ? familyWords(app, t, sayingShift) : ''}
+      ${todays.length || due.length ? `<section class="block stack-sm" aria-label="Today">${todays.map((ev) => todayCard(app, ev)).join('')}` : ''}
+      ${due.length ? `<div class="card checkin-strip">
+        <div class="cs-head">${icon('bell', 18)}<b>Time to check in</b><button class="linkish cs-done" data-act="checkin-done">${icon('check', 15)} ${due.length > 1 ? 'Mark checked in…' : 'Mark checked in'}</button></div>
+        <div class="cs-chips">${due.map((h) => { const ppl = app.membersOf(h.id); const single = ppl.length === 1;
+          return `<button class="cs-chip" style="${hhVars(h)}" data-act="${single ? 'msg-member' : 'msg-household'}" data-id="${esc(single ? ppl[0].id : h.id)}">${names(h.name)}</button>`; }).join('')}</div>
+      </div>` : ''}
+      ${todays.length || due.length ? '</section>' : ''}
+      ${famView === 'circles' ? `<section class="block fam-wrap" aria-label="Family circles">${mapHTML(due.length > 0)}</section>` : `<section class="block tree" aria-label="Family tree">
+        ${familyTree(st.households).map(({ h, depth }) => `<div class="tree-row" style="--depth:${Math.min(depth, 3)}">${householdCard(app, h, h.id === me.householdId)}</div>`).join('')
+          || `<div class="card empty-card">${app.isAdmin() ? '<a href="#/manage">Add your family members</a> to see everyone here.' : 'No one else yet.'}</div>`}
+      </section>`}
+      <p class="center fam-switch"><button class="linkish" data-act="famview" data-id="${famView === 'circles' ? 'list' : 'circles'}">${famView === 'circles' ? `${icon('users', 15)} Show as a list` : `${icon('family', 15)} Show as circles`}</button></p>
+      <section class="block">
+        <div class="row-btns compact">
+          <button class="btn sm" data-act="everyone">${icon('users', 17)} Message everyone</button>
+          <button class="btn sm ghost" data-act="new-group">${icon('plus', 16)} New group</button>
+        </div>
+      </section>
       <section class="block">
         <div class="row-head"><h2>Coming up</h2><button class="linkish" data-act="add-event">${icon('plus', 16)} Add event</button></div>
         ${next.length ? `<div class="card list">${next.map(({ ev, occ }) => `
@@ -53,25 +73,6 @@ export function mount(root, app) {
           </button>`).join('')}</div>`
         : `<button class="card empty-card" data-act="add-event">Add a trip, reunion or family event so everyone can see it.</button>`}
         <p class="hint">Birthdays and anniversaries are on the <a href="#/calendar">Calendar</a>.</p>
-      </section>
-      ${setup ? setupCard(setup) : ''}
-      ${hasWords(app) ? familyWords(app, t, sayingShift) : ''}
-      ${todays.length ? `<section class="block stack-sm">${todays.map((ev) => todayCard(app, ev)).join('')}</section>` : ''}
-      ${due.length ? `<section class="block"><div class="card checkin-strip">
-        <div class="cs-head">${icon('bell', 18)}<b>Time to check in</b><button class="linkish cs-done" data-act="checkin-done">${icon('check', 15)} ${due.length > 1 ? 'Clear…' : 'Done'}</button></div>
-        <div class="cs-chips">${due.map((h) => { const ppl = app.membersOf(h.id); const single = ppl.length === 1;
-          return `<button class="cs-chip" style="${hhVars(h)}" data-act="${single ? 'msg-member' : 'msg-household'}" data-id="${esc(single ? ppl[0].id : h.id)}">${names(h.name)}</button>`; }).join('')}</div>
-      </div></section>` : ''}
-      ${famView === 'circles' ? `<section class="block fam-wrap" aria-label="Family circles">${mapHTML()}</section>` : `<section class="block tree" aria-label="Family tree">
-        ${familyTree(st.households).map(({ h, depth }) => `<div class="tree-row" style="--depth:${Math.min(depth, 3)}">${householdCard(app, h, h.id === me.householdId)}</div>`).join('')
-          || `<div class="card empty-card">${app.isAdmin() ? '<a href="#/manage">Add your family members</a> to see everyone here.' : 'No one else yet.'}</div>`}
-      </section>`}
-      <p class="center fam-switch"><button class="linkish" data-act="famview" data-id="${famView === 'circles' ? 'list' : 'circles'}">${famView === 'circles' ? `${icon('users', 15)} Show as a list` : `${icon('family', 15)} Show as circles`}</button></p>
-      <section class="block">
-        <div class="row-btns compact">
-          <button class="btn sm" data-act="everyone">${icon('users', 17)} Message everyone</button>
-          <button class="btn sm ghost" data-act="new-group">${icon('plus', 16)} New group</button>
-        </div>
       </section>
       ${setup ? '' : pushCard()}
       ${(() => { const m = new Date().getMonth(), y = new Date().getFullYear() - (m === 0 ? 1 : 0);

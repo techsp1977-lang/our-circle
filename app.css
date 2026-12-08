@@ -1093,7 +1093,7 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 /* words and faces */
 :root .fam-view.glass.glass .bub-hh { color: rgba(255, 255, 255, 0.92); font-size: 12px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 20, 0.6); }
 :root .fam-view.glass.glass .fam-bub.head .bub-hh { font-size: 14px; font-weight: 700; color: #fff; }
-:root .fam-view.glass.glass .bub-name { color: #fff; font-size: 12px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 20, 0.7); }
+:root .fam-view.glass.glass .bub-name { color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 20, 0.7); }
 :root .fam-view.glass.glass .face.bub-face { background: #fff; color: rgb(var(--glass-ink, 26 52 120)); font-weight: 700; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.95), 0 4px 10px rgba(0, 0, 20, 0.45); }
 :root .fam-view.glass.glass .bub-empty { color: rgba(255, 255, 255, 0.6); font-size: 11px; }
 :root .fam-view.glass.glass .bub-due, :root .fam-view.glass.glass .bub-badge { box-shadow: 0 0 0 2.5px rgb(var(--sky-3, 12 24 73)); }
@@ -1119,3 +1119,17 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 @keyframes fam-wiggle { 0%, 100% { rotate: -0.6deg; } 50% { rotate: 0.6deg; } }
 @media (prefers-reduced-motion: reduce) { .fam-view.arranging .fam-bub { animation: none; } }
 .fam-zoom [hidden] { display: none !important; }
+
+/* Chat: links, mute, delete, sending bubbles (Dec 2026) */
+.bubble p a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.convo-title { flex: 1; min-width: 0; }
+#mute { flex: none; color: var(--label-secondary); }
+#mute.on { color: var(--red, #c0392b); }
+.muted-ic { display: inline-flex; color: var(--label-tertiary, var(--label-secondary)); }
+.react-bar .del { color: var(--red, #c0392b); }
+.msg.sending .bubble { opacity: .85; }
+.send-pics { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.send-pics img, .send-vid { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: grid; place-items: center; background: rgb(255 255 255 / .2); }
+.send-state { display: block; margin-top: 4px; font-size: var(--text-caption, 12px); opacity: .9; }
+
+.due-key { display: inline-flex; align-items: center; gap: 3px; color: var(--due-bg); }

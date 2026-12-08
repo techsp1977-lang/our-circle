@@ -140,8 +140,31 @@ const app = {
     return out;
   },
 
+  // Chat photos and videos: up to three upload at once. Each photo also gets a screen-size copy and a small preview,
+  // so chats load quickly on cellular; the untouched original stays for "Download original".
+  async uploadChatFiles(files, onProgress) {
+    const { variants } = await import('./photos.js');
+    const sizes = files.map((f) => f.size || 1), total = sizes.reduce((a, b) => a + b, 0), done = files.map(() => 0);
+    const tick = (i, p) => { done[i] = p * sizes[i]; onProgress?.(done.reduce((a, b) => a + b, 0) / total); };
+    const one = async (f, i) => {
+      const safe = (f.name || 'file').replace(/[^\w.\-]+/g, '_').slice(-80), id = S.newId();
+      const put = (name, blob, prog) => S.upload(app.path(`media/${id}_${name}`), blob, prog, { by: state.uid });
+      const v = await variants(f).catch(() => null);
+      const [url, display, thumb] = await Promise.all([
+        put(safe, f, (p) => tick(i, p)),
+        v ? put('d_' + safe.replace(/\.\w+$/, '') + '.jpg', v.display) : null,
+        v ? put('t_' + safe.replace(/\.\w+$/, '') + '.jpg', v.thumb) : null,
+      ]);
+      return { url, ...(display ? { display } : {}), ...(thumb ? { thumb } : {}), ...(v ? { w: v.w, h: v.h } : {}), type: f.type || 'application/octet-stream', name: f.name || safe, size: f.size || 0 };
+    };
+    const out = new Array(files.length);
+    let next = 0;
+    await Promise.all([0, 1, 2].map(async () => { while (next < files.length) { const i = next++; out[i] = await one(files[i], i); } }));
+    return out;
+  },
+
   async send(chatId, text, files = [], onProgress) {
-    const media = files.length ? await app.uploadFiles(files, onProgress) : [];
+    const media = files.length ? await app.uploadChatFiles(files, onProgress) : [];
     const now = Date.now();
     const msgId = await S.add(app.path(`chats/${chatId}/messages`), { by: state.me, text: text || '', media, at: now });
     const preview = text || (media.length ? (media[0].type.startsWith('video') ? 'Sent a video' : `Sent ${media.length > 1 ? media.length + ' photos' : 'a photo'}`) : '');

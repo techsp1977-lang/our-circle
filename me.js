@@ -10,12 +10,20 @@ import { pushState, prepareKey, enablePush, turnOffPush, testPush } from './push
 import { faceAvailable, faceLabel, hasPasskey, lockOn, enableLock, disableLock, setupPasskey, removePasskey, prepared, explain } from './lock.js';
 
 const PUSH_TEXT = {
-  on: 'On. New messages show on this phone even when the app is closed.',
+  on: 'On. Messages and family news show on this phone, even when the app is closed.',
   off: 'Show new messages on this phone, even when the app is closed.',
   blocked: "Switched off in your phone's settings. Open the Settings app → Notifications → Our Circle → turn on Allow Notifications.",
   install: 'On iPhone, add Our Circle to your Home Screen first (Share → Add to Home Screen), then open it from there.',
   unsupported: "This browser can't show notifications.",
 };
+
+// Which notifications each person gets (saved in users/{uid}.prefs.notify; the server reads the same names).
+// New messages are always on; one chat can be muted from the bell at the top of that chat.
+const NOTIFY_KINDS = [
+  ['birthdays', 'Birthdays and anniversaries', 'A note at 8 in the morning on the day', true],
+  ['albums', 'New albums', 'When someone in the family starts a new album', true],
+  ['events', 'New family dates', 'When someone adds a trip, a gathering or another date', false],
+];
 
 export function mount(root, app) {
   const st = app.state;
@@ -37,9 +45,9 @@ export function mount(root, app) {
 
     root.innerHTML = `
       <header class="top"><div><div class="eyebrow">${esc(st.circle?.name || '')}</div><h1 class="display">My page</h1></div>
-        ${app.isAdmin() ? `<a class="btn ghost sm" href="#/manage">${icon('gear', 16)} Family settings</a>` : app.runsAny() ? `<a class="btn ghost sm" href="#/manage">${icon('gear', 16)} Household settings</a>` : ''}</header>
+      </header>
 
-      <div class="privacy">${icon('lock', 18)}<span><b>Only you see this page.</b> The family sees your photo, name and Shared dates.</span></div>
+      <div class="privacy">${icon('lock', 18)}<span><b>Only you see this page.</b> The family sees your photo, your name and the dates you share.</span></div>
 
       <section class="block profile">
         <label class="photo-pick" for="photo" aria-label="Change my photo">
@@ -56,14 +64,18 @@ export function mount(root, app) {
       ${pushSt ? `<section class="block">
         <div class="row-head"><h2>Notifications</h2></div>
         <div class="card list">
-          <div class="li"><span class="li-main"><span class="li-title">New messages on this phone</span><span class="li-sub">${esc(PUSH_TEXT[pushSt])}</span></span>
+          <div class="li"><span class="li-main"><span class="li-title">Notifications on this phone</span><span class="li-sub">${esc(PUSH_TEXT[pushSt])}</span></span>
             ${pushSt === 'on' ? '<button class="btn sm ghost" data-act="push-off">Turn off</button>' : pushSt === 'off' ? '<button class="btn sm" data-act="push-on">Turn on</button>' : ''}</div>
           ${pushSt === 'on' ? `<div class="li"><span class="li-main"><span class="li-title">Check it works</span><span class="li-sub">Sends a notification to your phones. Close the app or lock your phone to see it arrive.</span></span>
             <button class="btn sm ghost" data-act="push-test">Send a test</button></div>` : ''}
+          ${pushSt === 'on' ? NOTIFY_KINDS.map(([k, title, sub, def]) => { const on = st.prefs.notify?.[k] ?? def; return `<div class="li"><span class="li-main"><span class="li-title">${title}</span><span class="li-sub">${sub}</span></span>
+            <label class="sr" for="nk-${k}">${title}</label>
+            <select id="nk-${k}" class="select-pill" data-notify="${k}"><option value="on" ${on ? 'selected' : ''}>On</option><option value="off" ${on ? '' : 'selected'}>Off</option></select></div>`; }).join('') : ''}
           <div class="li"><span class="li-main"><span class="li-title">Alerts inside the app</span><span class="li-sub">A banner when a message arrives while you're on another screen</span></span>
             <label class="sr" for="inapp">Alerts inside the app</label>
             <select id="inapp" class="select-pill"><option value="on" ${st.prefs.inAppAlerts === false ? '' : 'selected'}>On</option><option value="off" ${st.prefs.inAppAlerts === false ? 'selected' : ''}>Off</option></select></div>
         </div>
+        ${pushSt === 'on' ? `<p class="hint">To quiet one busy chat, open it and tap the bell at the top.</p>` : ''}
       </section>` : ''}
 
       <section class="block">
@@ -213,6 +225,13 @@ export function mount(root, app) {
       } catch (er) { toast(why('Photo did not upload.', er), 9000); }
     }
     if (e.target.id === 'ts') { setTextSize(e.target.value); return; }
+    if (e.target.dataset.notify) {
+      const k = e.target.dataset.notify, on = e.target.value === 'on';
+      st.prefs = { ...st.prefs, notify: { ...(st.prefs.notify || {}), [k]: on } };
+      await S.set(`users/${st.uid}`, { prefs: st.prefs }, true);
+      toast(`${NOTIFY_KINDS.find((x) => x[0] === k)[1]}: ${on ? 'on' : 'off'}.`);
+      return;
+    }
     if (e.target.id === 'inapp') {
       await S.set(`users/${st.uid}`, { prefs: { ...st.prefs, inAppAlerts: e.target.value === 'on' } }, true);
       toast(e.target.value === 'on' ? 'In-app alerts are on.' : 'In-app alerts are off.');

@@ -161,5 +161,5 @@ export const passkey = onCall({
   }
 });
 
-export { notify } from './notify.js';
+export { notify, chatMessageCreated, albumCreated, eventCreated, birthdayMorning } from './notify.js';
 export { billing, stripeWebhook, usageAdd, usageRemove, billingDaily, admin } from './billing.js';

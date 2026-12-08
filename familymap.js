@@ -229,7 +229,7 @@ function bubbleHTML(app, n, cel) {
     </button>`;
 }
 
-export function mapHTML() {
+export function mapHTML(anyDue = false) {
   return `<div class="fam-view glass" id="fam-view">
       <div class="fam-map" id="fam-map"></div>
       <div class="fam-zoom" role="group" aria-label="Zoom">
@@ -243,7 +243,7 @@ export function mapHTML() {
       <span>Drag the circles to fit them together.</span>
       <div><button type="button" data-arr="reset">Reset</button><button type="button" data-arr="cancel">Cancel</button><button type="button" data-arr="save" class="on">Save</button></div>
     </div>
-    <p class="hint center">Tap a circle to message them. Pinch to zoom.</p>`;
+    <p class="hint center">Tap a circle to message them. Pinch to zoom.${anyDue ? ` <span class="due-key">${icon('bell', 13)} means it's time to check in.</span>` : ''}</p>`;
 }
 
 // Fill in the map and hook up zooming. Call after mapHTML() is on the page.

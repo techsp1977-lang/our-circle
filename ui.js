@@ -23,6 +23,7 @@ export const icon = (name, size = 20) => {
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    belloff: '<path d="M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/>',
     send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
     menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -67,7 +68,9 @@ export function toast(msg, ms = 2600) {
 
 // Bottom sheet with a form. fields: [{name,label,type,value,options,placeholder,required,hint}]
 // Resolves with the values, or null when cancelled.
-export function sheet({ title, intro = '', fields = [], submit = 'Save', danger = null, body = '', cancel = '' }) {
+// onOpen(form) runs once the sheet is on screen (to show or hide parts as the person picks). A field with
+// hidden: true starts hidden. The first visible text field gets the cursor.
+export function sheet({ title, intro = '', fields = [], submit = 'Save', danger = null, body = '', cancel = '', onOpen = null }) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'sheet-wrap';
@@ -90,7 +93,7 @@ export function sheet({ title, intro = '', fields = [], submit = 'Save', danger 
       } else {
         input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" ${req} ${f.accept ? `accept="${f.accept}"` : ''} ${f.multiple ? 'multiple' : ''}>`;
       }
-      return `<label class="field" for="${id}"><span>${esc(f.label)}</span>${input}${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
+      return `<label class="field" for="${id}"${f.hidden ? ' style="display:none"' : ''}><span>${esc(f.label)}</span>${input}${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
     }).join('');
     wrap.innerHTML = `<form class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
       <div class="sheet-head"><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-x aria-label="Close">${icon('x')}</button></div>
@@ -114,7 +117,8 @@ export function sheet({ title, intro = '', fields = [], submit = 'Save', danger 
       });
       close(out);
     });
-    setTimeout(() => form.querySelector('input:not([type=checkbox]),textarea,select')?.focus(), 50);
+    onOpen?.(form);
+    setTimeout(() => [...form.querySelectorAll('input:not([type=checkbox]):not([type=radio]),textarea,select')].find((x) => x.offsetParent)?.focus(), 50);
   });
 }
 
