@@ -166,7 +166,9 @@ async function applySubscription(sub, cidHint) {
   const cid = md.cid || cidHint;
   if (!cid) return;
   const item = sub.items?.data?.[0] || {};
-  const plan = planForPrice(item.price?.id) || (PLANS[md.plan] ? md.plan : 'family');
+  // The Stripe account is shared with Yardage Book, so this webhook hears its payments too: act only on our own prices.
+  const plan = planForPrice(item.price?.id);
+  if (!plan) return;
   const end = (sub.current_period_end || item.current_period_end || 0) * 1000;
   const alive = ['active', 'trialing', 'past_due'].includes(sub.status);
   await db().doc(`circles/${cid}`).set({ billing: {
@@ -188,15 +190,18 @@ export const stripeWebhook = onRequest({ region: 'us-central1', maxInstances: 3,
     } else if (ev.type === 'invoice.paid') {
       const sid = o.subscription || o.parent?.subscription_details?.subscription;
       const sub = sid ? await stripe(`/subscriptions/${sid}`, null, 'GET') : null;
+      const plan = planForPrice(o.lines?.data?.[0]?.price?.id || o.lines?.data?.[0]?.pricing?.price_details?.price || sub?.items?.data?.[0]?.price?.id);
+      if (!plan) { res.json({ ok: true, skipped: 'not an Our Circle price' }); return; }
       if (sub) await applySubscription(sub);
       const md = sub?.metadata || o.subscription_details?.metadata || {};
       await db().doc(`payments/${o.id}`).set({
-        cid: md.cid || null, plan: planForPrice(o.lines?.data?.[0]?.price?.id || sub?.items?.data?.[0]?.price?.id) || md.plan || null,
+        cid: md.cid || null, plan,
         amount: o.amount_paid || 0, currency: o.currency || 'usd', paidAt: (o.status_transitions?.paid_at || o.created || Date.now() / 1000) * 1000,
         customer: o.customer || null, refunded: 0,
       }, { merge: true });
     } else if (ev.type === 'charge.refunded' && o.invoice) {
-      await db().doc(`payments/${o.invoice}`).set({ refunded: o.amount_refunded || 0 }, { merge: true });
+      const pay = db().doc(`payments/${o.invoice}`);
+      if ((await pay.get()).exists) await pay.set({ refunded: o.amount_refunded || 0 }, { merge: true });
     }
     res.json({ ok: true });
   } catch (e) { console.error('webhook failed', ev.type, e.message); res.status(500).send('try again'); }
