@@ -1,7 +1,7 @@
 import { APP_NAME, APP_TAGLINE, DEFAULT_CHECKIN_DAYS } from './config.js';
 import * as S from './store.js';
 import { esc, icon, toast, $, sheet, face } from './ui.js';
-import { setBadge, countOpen, pushState, keepPushFresh } from './push.js';
+import { setBadge, countOpen, pushState, keepPushFresh, clearNotice } from './push.js';
 import { THEMES, theme, applyTheme, DEFAULT_THEME } from './themes.js';
 import { lockGate, webauthnSupported, phoneHasPasskey, prepared, passkeySignIn, explain, faceLabel } from './lock.js';
 import { today } from './dates.js';
@@ -10,6 +10,7 @@ import { today } from './dates.js';
 const state = {
   uid: null, cid: null, circle: null, access: null, me: null,
   members: {}, households: [], events: [], chats: {}, prefs: {}, ready: false,
+  others: {}, // your other circles: { cid: { name, me, chats } }, so new messages there show here too
   billingOn: false, // plans switched on by the owner (config/billing)
 };
 const listeners = new Set();
@@ -59,16 +60,16 @@ const app = {
 
   // Find or create the conversation for exactly these people (always includes me).
   async chatFor(memberIds, { name = '', kind = 'group', householdId = null } = {}) {
-    const ids = [...new Set([...memberIds, state.me])].sort();
+    const ids = [...new Set([...memberIds, state.me])].sort(), path = (id) => `circles/${cid}/chats/${id}`, cid = state.cid;
     const id = 'p_' + ids.join('_');
     if (!state.chats[id]) {
-      const existing = await S.get(app.path('chats/' + id));
+      const existing = await S.get(path(id));
       // Never reuse a chat that doesn't match exactly these people (one set up ahead of time by someone else).
       if (existing && (existing.kind === 'everyone' || [...(existing.memberIds || [])].sort().join('_') !== ids.join('_'))) {
         throw new Error('This conversation looks wrong. Ask a circle owner to check it.');
       }
       if (!existing) {
-        await S.set(app.path('chats/' + id), {
+        await S.set(path(id), {
           kind: ids.length === 2 ? 'direct' : kind, name, memberIds: ids, householdId,
           lastText: '', lastAt: Date.now(), lastBy: null, reads: {}, sent: {},
         });
@@ -82,11 +83,13 @@ const app = {
     return app.chatFor(ids, { name: h?.name || '', kind: 'household', householdId: hid });
   },
   // Go to another of your circles; it's remembered as the one to open next time.
-  async switchCircle(cid, name = '') {
-    S.set(`users/${state.uid}`, { current: cid }, true).catch(() => {});
+  async switchCircle(cid, name = '', hash = '#/family') {
+    const was = location.hash;
     // Change the address without redrawing the circle we're leaving.
-    history.replaceState(null, '', location.pathname + location.search + '#/family');
-    if (!(await openCircle(cid, { smooth: true, name }))) toast('That circle is no longer available on this account.');
+    history.replaceState(null, '', location.pathname + location.search + hash);
+    if (await openCircle(cid, { smooth: true, name })) { S.set(`users/${state.uid}`, { current: cid }, true).catch(() => {}); return; }
+    history.replaceState(null, '', location.pathname + location.search + was);
+    toast('That circle is no longer available on this account.');
   },
   // Load another circle's family in the background (when the switcher opens), so switching to it is instant.
   prefetchCircle: (cid) => prefetch(cid),
@@ -142,13 +145,13 @@ const app = {
 
   // Chat photos and videos: up to three upload at once. Each photo also gets a screen-size copy and a small preview,
   // so chats load quickly on cellular; the untouched original stays for "Download original".
-  async uploadChatFiles(files, onProgress) {
+  async uploadChatFiles(files, onProgress, cid = state.cid) {
     const { variants } = await import('./photos.js');
     const sizes = files.map((f) => f.size || 1), total = sizes.reduce((a, b) => a + b, 0), done = files.map(() => 0);
     const tick = (i, p) => { done[i] = p * sizes[i]; onProgress?.(done.reduce((a, b) => a + b, 0) / total); };
     const one = async (f, i) => {
       const safe = (f.name || 'file').replace(/[^\w.\-]+/g, '_').slice(-80), id = S.newId();
-      const put = (name, blob, prog) => S.upload(app.path(`media/${id}_${name}`), blob, prog, { by: state.uid });
+      const put = (name, blob, prog) => S.upload(`circles/${cid}/media/${id}_${name}`, blob, prog, { by: state.uid });
       const v = await variants(f).catch(() => null);
       const [url, display, thumb] = await Promise.all([
         put(safe, f, (p) => tick(i, p)),
@@ -163,17 +166,23 @@ const app = {
     return out;
   },
 
+  // Remember which family and who I am at the start: switching circles during a photo upload must not send the
+  // message to the other family. The message and the chat list's preview are saved together, or not at all.
   async send(chatId, text, files = [], onProgress) {
-    const media = files.length ? await app.uploadChatFiles(files, onProgress) : [];
-    const now = Date.now();
-    const msgId = await S.add(app.path(`chats/${chatId}/messages`), { by: state.me, text: text || '', media, at: now });
+    const cid = state.cid, me = state.me, chat = `circles/${cid}/chats/${chatId}`;
+    if (chatId === 'everyone') await app.ensureEveryone();
+    const media = files.length ? await app.uploadChatFiles(files, onProgress, cid) : [];
+    // Never earlier than the chat's last message (phone clocks differ a little), so it always counts as new.
+    const last = (state.cid === cid && state.chats[chatId]?.lastAt) || 0;
+    const now = last >= Date.now() && last - Date.now() < 10 * 60000 ? last + 1 : Date.now();
+    const msgId = S.newId();
     const preview = text || (media.length ? (media[0].type.startsWith('video') ? 'Sent a video' : `Sent ${media.length > 1 ? media.length + ' photos' : 'a photo'}`) : '');
-    await S.update(app.path('chats/' + chatId), {
-      lastText: preview.slice(0, 140), lastAt: now, lastBy: state.me,
-      ['sent.' + state.me]: now, ['reads.' + state.me]: now,
-    });
+    await S.batch([
+      { op: 'set', path: `${chat}/messages/${msgId}`, data: { by: me, text: text || '', media, at: now } },
+      { op: 'update', path: chat, data: { lastText: preview.slice(0, 140), lastAt: now, lastBy: me, ['sent.' + me]: now, ['reads.' + me]: now } },
+    ]);
     // Phone notifications for everyone else in the chat (the server checks it's really my new message).
-    S.callFn('notify', { action: 'send', cid: state.cid, chatId, msgId }).catch(() => {});
+    S.callFn('notify', { action: 'send', cid, chatId, msgId }).catch(() => {});
   },
 };
 window.__app = app; // handy for troubleshooting in the browser console
@@ -304,12 +313,15 @@ function closeMenu() {
   document.getElementById('menu-btn')?.setAttribute('aria-expanded', 'false');
 }
 
-const isUnread = (c) => c.lastBy && c.lastBy !== state.me && (c.lastAt || 0) > (c.reads?.[state.me] || 0);
+const isUnread = (c, me = state.me) => c.lastBy && c.lastBy !== me && (c.lastAt || 0) > (c.reads?.[me] || 0);
+// New messages in your other circles: [{ cid, name, ids }].
+app.otherUnread = () => Object.entries(state.others).map(([cid, o]) => ({ cid, name: o.name, ids: Object.values(o.chats).filter((c) => isUnread(c, o.me)).map((c) => c.id) })).filter((o) => o.ids.length);
 function updateBadges() {
-  const list = app.chatList().filter(isUnread), unread = list.length;
+  const here = app.chatList().filter((c) => isUnread(c)).map((c) => `${state.cid}-${c.id}`);
+  const ids = [...here, ...app.otherUnread().flatMap((o) => o.ids.map((id) => `${o.cid}-${id}`))];
   const dot = document.querySelector('.tabbar a[data-tab="chats"] .dot');
-  if (dot) dot.hidden = !unread;
-  setBadge(unread, list.map((c) => c.id));
+  if (dot) dot.hidden = !ids.length;
+  setBadge(ids.length, ids);
 }
 
 // In-app alert: a banner when a message arrives while you're somewhere other than that chat.
@@ -333,6 +345,19 @@ function banner(c) {
   b.setAttribute('role', 'status');
   b.innerHTML = `${face(who || { name: '?' }, 'sm')}<span class="banner-text"><b>${esc(who?.name || 'New message')}${where ? ' · ' + esc(where) : ''}</b><span>${esc(c.lastText || 'New message')}</span></span>`;
   b.onclick = () => { b.remove(); app.go('#/chat/' + encodeURIComponent(c.id)); };
+  showBanner(b);
+}
+// A message in another of your circles: says which one, and tapping goes there.
+function bannerOther(cid, o, c) {
+  document.querySelectorAll('.banner').forEach((b) => b.remove());
+  const b = document.createElement('button');
+  b.className = 'banner';
+  b.setAttribute('role', 'status');
+  b.innerHTML = `<span class="sq soft">${icon('family', 20)}</span><span class="banner-text"><b>${esc(o.name)}</b><span>${esc(c.lastText || 'New message')}</span></span>`;
+  b.onclick = () => { b.remove(); app.switchCircle(cid, o.name, '#/chat/' + encodeURIComponent(c.id)); };
+  showBanner(b);
+}
+function showBanner(b) {
   document.body.appendChild(b);
   setTimeout(() => b.remove(), 6000);
 }
@@ -350,7 +375,36 @@ function renderDemoBar() {
 }
 
 // ───────────── data subscriptions ─────────────
-function stopSubs() { subs.forEach((u) => u && u()); subs = []; }
+function stopSubs() { subs.forEach((u) => u && u()); subs = []; watching = new Set(); state.others = {}; }
+
+// Your other circles' chats, watched so their new messages aren't missed while a different circle is open.
+let watching = new Set();
+function watchOthers(cids) {
+  const mine = watching, here = state.cid, uid = state.uid;
+  for (const cid of cids) {
+    if (cid === here || mine.has(cid)) continue;
+    mine.add(cid);
+    (async () => {
+      const access = await S.getFast(`circles/${cid}/access/${uid}`).catch(() => null);
+      const circle = access && await S.getFast(`circles/${cid}`).catch(() => null);
+      if (!circle || watching !== mine) return; // no longer in it, or we've moved on
+      const o = { name: circle.name || 'Family', me: access.memberId, chats: {} }, seen = {}, since = Date.now();
+      state.others[cid] = o;
+      const got = (rows) => {
+        for (const c of rows) {
+          const prev = seen[c.id] ?? since;
+          seen[c.id] = Math.max(prev, c.lastAt || 0);
+          if (state.ready && isUnread(c, o.me) && (c.lastAt || 0) > prev && state.prefs.inAppAlerts !== false && document.visibilityState === 'visible') bannerOther(cid, o, c);
+        }
+        app.emit(); updateBadges();
+      };
+      subs.push(S.watchColl(`circles/${cid}/chats`, { where: [['memberIds', 'array-contains', o.me]] }, (rows) => {
+        o.chats = { ...(o.chats.everyone ? { everyone: o.chats.everyone } : {}), ...Object.fromEntries(rows.map((r) => [r.id, r])) }; got(rows);
+      }));
+      subs.push(S.watchDoc(`circles/${cid}/chats/everyone`, (c) => { if (c) o.chats.everyone = c; else delete o.chats.everyone; got(c ? [c] : []); }));
+    })();
+  }
+}
 
 // What each circle looked like when last seen (or pre-loaded), so switching to it shows it straight away.
 const snaps = new Map();
@@ -439,7 +493,7 @@ function startCircle(cid, haveSnap, ready) {
   subs.push(S.watchDoc(`circles/${cid}/chats/everyone`, (c) => { if (c) { state.chats.everyone = c; noticeNew([c]); } changed(); }));
   // Role changes (made an organizer, or stepped down) show up without reopening the app.
   subs.push(S.watchDoc(`circles/${cid}/access/${state.uid}`, (a) => { if (a && a.role !== state.access?.role) { state.access = a; changed(); } }));
-  subs.push(S.watchDoc(`users/${state.uid}`, (u) => { state.prefs = u?.prefs || {}; changed(); }));
+  subs.push(S.watchDoc(`users/${state.uid}`, (u) => { state.prefs = u?.prefs || {}; changed(); watchOthers(u?.circles || []); }));
   subs.push(S.watchDoc('config/billing', (b) => { state.billingOn = !!b?.on; changed(); }));
   if (haveSnap) maybeReady();
 }
@@ -616,6 +670,14 @@ function useUpdate() {
   document.addEventListener('visibilitychange', later);
 }
 
+// A tapped notification: go to that chat in the family it came from, changing circles first if needed.
+let noticeCid = '';
+function openFromNotice(hash, cid) {
+  if (!cid || cid === state.cid) { location.hash = hash; return; }
+  if (state.cid) { app.switchCircle(cid, state.others[cid]?.name || '', hash); return; }
+  noticeCid = cid; history.replaceState(null, '', location.pathname + location.search + hash); // still starting up
+}
+
 // ───────────── start ─────────────
 export async function start() {
   try { await S.initStore(); }
@@ -624,6 +686,9 @@ export async function start() {
     return;
   }
   window.addEventListener('hashchange', route);
+  // Opened from a notification: which family circle it's from.
+  noticeCid = new URLSearchParams(location.search).get('circle') || '';
+  if (noticeCid) history.replaceState(null, '', location.pathname + location.hash);
   // Back from Stripe's checkout page.
   const paid = new URLSearchParams(location.search).get('paid');
   if (paid) {
@@ -632,8 +697,13 @@ export async function start() {
   }
   // Messages from the service worker: a notification was tapped (open that chat), or a push arrived.
   navigator.serviceWorker?.addEventListener('message', (e) => {
-    if (e.data?.type === 'open' && /^#\/chat\/[\w%-]+$/.test(e.data.hash || '')) location.hash = e.data.hash;
-    if (e.data?.type === 'push') updateBadges();
+    const { type, hash = '', cid = '', tag = '' } = e.data || {};
+    if (type === 'open' && /^#\/((chat|album)\/[\w%-]+|chats|calendar|family|me)$/.test(hash)) openFromNotice(hash, cid);
+    if (type === 'push') {
+      updateBadges();
+      // Already reading that chat on this screen: take the notification back off it.
+      if (tag && cid === state.cid && document.visibilityState === 'visible' && location.hash === hash) clearNotice(tag);
+    }
     if (e.data?.type === 'updated') useUpdate();
   });
   // Coming back to the app: put the right number back on the Home Screen icon.
@@ -675,8 +745,11 @@ export async function start() {
     const join = pendingJoin();
     if (join && !(u?.circles || []).includes(join.split('.')[0])) { renderOnboarding(); return; }
     if (join) clearJoin();
-    const order = [...new Set([u?.current, ...(u?.circles || [])].filter(Boolean))];
+    const tapped = noticeCid, asked = (u?.circles || []).includes(tapped) ? tapped : null; noticeCid = '';
+    const order = [...new Set([asked, u?.current, ...(u?.circles || [])].filter(Boolean))];
+    // From a notification, but for a circle that won't open here: don't land in another family's chat.
     for (const cid of order) {
+      if (tapped && cid !== tapped) history.replaceState(null, '', location.pathname + '#/family');
       if (await openCircle(cid)) { if (cid !== u?.current) S.set(`users/${user.uid}`, { current: cid }, true).catch(() => {}); return; }
     }
     renderOnboarding(order.length ? 'That family circle is not available on this account.' : '');

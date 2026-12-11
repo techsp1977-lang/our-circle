@@ -3,7 +3,7 @@
 // New chat messages: the server notices each new message itself (chatMessageCreated), so a notification goes out
 // even if the sender closes the app or loses signal right after sending. The sender's app also still calls
 // notify({ action: 'send', ... }) as a backup; each message is announced only once (the "notified" mark).
-// People who muted that chat, or who are looking at that chat right now (users/{uid}.viewing), are skipped.
+// People who muted that chat are skipped.
 //
 // Also: new albums (albumCreated), new one-off family events (eventCreated, off unless turned on), and a
 // morning note on birthdays and anniversaries (birthdayMorning). Each kind can be switched off on My page
@@ -18,6 +18,7 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import webpush from 'web-push';
+import { chatRecipients, wants, topicFor } from './recipients.js';
 
 const EMULATOR = process.env.FUNCTIONS_EMULATOR === 'true';
 const ORIGIN = EMULATOR ? 'http://localhost:5055' : 'https://ourcircle.spencerproctor.com';
@@ -29,7 +30,6 @@ const SUBJECT = 'https://ourcircle.spencerproctor.com';
 // The background functions run as billing-fn, which already has the Eventarc and scheduler roles they need
 // (see SETUP.md); like notify-fn, it can read and write the database.
 const BG_SA = EMULATOR ? undefined : 'billing-fn@our-circle-3da6a.iam.gserviceaccount.com';
-const VIEWING_MS = 75 * 1000; // the app says "I'm looking at this chat" every 45 seconds while it's on screen
 
 const fail = (code, msg) => { throw new HttpsError(code, msg); };
 const okId = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,1500}$/.test(v);
@@ -105,43 +105,42 @@ export const notify = onCall({
   return announceMessage(db, cid, chatId, msgId, access.memberId);
 });
 
-// Who should hear about it: each member's own settings decide (kind: 'chat', 'albums', 'events', 'birthdays').
-function wants(u, kind, chatId) {
-  const prefs = u?.prefs || {}, n = prefs.notify || {};
-  if (kind === 'chat') {
-    if (prefs.muted?.[chatId]) return false;
-    const v = u?.viewing;
-    if (v && v.chatId === chatId && Date.now() - (v.at || 0) < VIEWING_MS) return false;
-    return true;
-  }
-  if (kind === 'events') return n.events === true; // off unless turned on
-  return n[kind] !== false; // albums, birthdays: on unless turned off
-}
-
-// Send one notification to every phone of each listed member (member ids), honoring their settings.
-async function deliver(db, members, to, payload, kind, chatId = '') {
+// Send one notification to every phone of each listed member (member ids), honoring their settings. People in more
+// than one family circle also see which one it's from. A problem with one person's phone never stops the others.
+async function deliver(db, cid, members, to, payload, kind, chatId = '') {
   const keys = await vapidKeys(db);
   webpush.setVapidDetails(SUBJECT, keys.publicKey, keys.privateKey);
-  const body = JSON.stringify(payload);
-  const topic = String(payload.tag || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || undefined;
+  const circleName = (await db.doc(`circles/${cid}`).get()).data()?.name || '';
+  const topic = topicFor(payload.tag);
+  const push = async (sub, body, again = true) => {
+    try { await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, body, { TTL: 24 * 3600, urgency: kind === 'chat' ? 'high' : 'normal', topic, timeout: 10000 }); }
+    catch (e) {
+      // Apple or Google busy, or the connection dropped: try once more.
+      if (!again || (e.statusCode && e.statusCode !== 429 && e.statusCode < 500)) throw e;
+      await new Promise((r) => setTimeout(r, 2000));
+      await push(sub, body, false);
+    }
+  };
   let sent = 0;
   await Promise.all([...new Set(to)].map(async (mid) => {
-    const uid = members[mid]?.uid;
-    if (!uid) return;
-    const userRef = db.doc(`users/${uid}`);
-    const u = (await userRef.get()).data() || {};
-    if (!wants(u, kind, chatId)) return;
-    await Promise.all(Object.entries(u.pushSubs || {}).map(async ([subId, sub]) => {
-      if (!sub?.endpoint || !sub?.keys) return;
-      try {
-        await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, body, { TTL: 24 * 3600, urgency: kind === 'chat' ? 'high' : 'normal', topic });
-        sent++;
-      } catch (e) {
-        // The phone turned notifications off, or the app was deleted: forget that phone.
-        if (e.statusCode === 404 || e.statusCode === 410) await userRef.update({ [`pushSubs.${subId}`]: FieldValue.delete() }).catch(() => {});
-        else console.warn('push failed', e.statusCode || e.message);
-      }
-    }));
+    try {
+      const uid = members[mid]?.uid;
+      if (!uid) return;
+      const userRef = db.doc(`users/${uid}`);
+      const u = (await userRef.get()).data() || {};
+      if (!wants(u, kind, cid, chatId)) return;
+      const title = (u.circles || []).length > 1 && circleName ? `${payload.title} (${circleName})` : payload.title;
+      const body = JSON.stringify({ ...payload, title, cid });
+      await Promise.all(Object.entries(u.pushSubs || {}).map(async ([subId, sub]) => {
+        if (!sub?.endpoint || !sub?.keys) return;
+        try { await push(sub, body); sent++; }
+        catch (e) {
+          // The phone turned notifications off, or the app was deleted: forget that phone.
+          if (e.statusCode === 404 || e.statusCode === 410) await userRef.update({ [`pushSubs.${subId}`]: FieldValue.delete() }).catch(() => {});
+          else console.warn('push failed', e.statusCode || e.message);
+        }
+      }));
+    } catch (e) { console.warn('could not notify one member', e.message); }
   }));
   return sent;
 }
@@ -156,7 +155,7 @@ async function announceMessage(db, cid, chatId, msgId, author = null) {
     const s = await t.get(msgRef);
     if (!s.exists) return null;
     const m = s.data();
-    if ((author && m.by !== author) || m.notified || Date.now() - (m.at || 0) > FRESH_MS) return null;
+    if ((author && m.by !== author) || m.notified || Date.now() - s.createTime.toMillis() > FRESH_MS) return null;
     t.update(msgRef, { notified: true });
     return m;
   });
@@ -164,14 +163,14 @@ async function announceMessage(db, cid, chatId, msgId, author = null) {
   const chat = (await circle.collection('chats').doc(chatId).get()).data();
   if (!chat) return { sent: 0 };
   const members = await membersOf(circle);
-  const to = (chat.kind === 'everyone' ? Object.keys(members) : chat.memberIds || []).filter((id) => id !== msg.by);
+  const to = chatRecipients(chat, members, msg.by);
   if (!to.length) return { sent: 0 };
   const sender = members[msg.by]?.name || 'Someone';
   const where = chat.kind === 'everyone' ? 'Everyone' : chat.kind === 'direct' ? '' : (chat.name || '');
-  const sent = await deliver(db, members, to, {
+  const sent = await deliver(db, cid, members, to, {
     title: where ? `${sender} · ${where}` : sender,
     body: preview(msg),
-    tag: `chat-${chatId}`,
+    tag: `chat-${cid}-${chatId}`,
     url: `#/chat/${encodeURIComponent(chatId)}`,
   }, 'chat', chatId);
   return { sent };
@@ -188,7 +187,7 @@ export const albumCreated = onDocumentCreated({
   const a = e.data?.data(); if (!a || Date.now() - (a.createdAt || a.at || 0) > FRESH_MS) return;
   const db = getFirestore(), members = await membersOf(db.doc(`circles/${e.params.cid}`));
   const who = members[a.by]?.name || 'Someone';
-  await deliver(db, members, Object.keys(members).filter((id) => id !== a.by), {
+  await deliver(db, e.params.cid, members, Object.keys(members).filter((id) => id !== a.by), {
     title: `${who} shared a new album`, body: a.title || 'Family Album', tag: `album-${e.params.pid}`, url: `#/album/${encodeURIComponent(e.params.pid)}`,
   }, 'albums');
 });
@@ -202,7 +201,7 @@ export const eventCreated = onDocumentCreated({
   const db = getFirestore(), members = await membersOf(db.doc(`circles/${e.params.cid}`));
   const who = members[ev.createdBy]?.name || 'Someone';
   const when = ev.date ? new Date(ev.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
-  await deliver(db, members, Object.keys(members).filter((id) => id !== ev.createdBy), {
+  await deliver(db, e.params.cid, members, Object.keys(members).filter((id) => id !== ev.createdBy), {
     title: `${who} added a family date`, body: [ev.title || 'New event', when].filter(Boolean).join(' · '), tag: `event-${e.params.eid}`, url: '#/calendar',
   }, 'events');
 });
@@ -225,7 +224,7 @@ export const birthdayMorning = onSchedule({ schedule: 'every day 08:00', timeZon
       const body = ev.type === 'birthday'
         ? `It's ${who ? who + "'s" : 'a'} birthday today${n ? ` (turns ${n})` : ''}. Send a wish.`
         : `It's ${who ? who + "'s" : 'an'} anniversary today${n ? ` (${n} years)` : ''}. Send congratulations.`;
-      await deliver(db, members, Object.keys(members).filter((id) => !(ev.memberIds || []).includes(id)), {
+      await deliver(db, c.id, members, Object.keys(members).filter((id) => !(ev.memberIds || []).includes(id)), {
         title: ev.type === 'birthday' ? 'Birthday today' : 'Anniversary today', body, tag: `day-${ev.id}`, url: '#/family',
       }, 'birthdays').catch((er) => console.warn('birthday push failed', er.message));
     }

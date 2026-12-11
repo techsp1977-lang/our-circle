@@ -3,7 +3,7 @@ import * as S from './store.js';
 import { esc, icon, face, toast, fmtSize, listJoin, names, safeUrl, mediaKind, hhColor, hhInk, hhEdge, sheet, why, confirmBox } from './ui.js';
 import { ago } from './dates.js';
 import { pausedText } from './plans.js';
-import { pushCard, pushCardClick } from './push.js';
+import { pushCard, pushCardClick, clearNotice } from './push.js';
 
 // Reactions on a message: one per person (tap another to change it, the same one again to remove it).
 // The security rules accept only these, so keep the two lists the same.
@@ -27,13 +27,37 @@ export function when(at) {
   if (days > 1 && days < 7) return d.toLocaleDateString([], { weekday: 'short' }) + ' ' + t;
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) }) + ', ' + t;
 }
-const isMuted = (app, id) => !!app.state.prefs?.muted?.[id];
+// Muting is per family: every circle has an "everyone" chat. (Mutes saved before that had no family on them.)
+const muteKey = (app, id) => `${app.state.cid}_${id}`;
+const isMuted = (app, id) => { const m = app.state.prefs?.muted || {}; return !!(m[muteKey(app, id)] ?? m[id]); };
 
 export function chatTitle(app, c) {
   if (c.kind === 'everyone') return 'Everyone';
   const others = (c.memberIds || []).filter((id) => id !== app.state.me).map((id) => app.member(id)?.name).filter(Boolean);
   if (c.kind === 'direct') return others[0] || 'Chat';
+  // "Message household" is that household plus whoever started it: people in the household see that person's name.
+  if (c.kind === 'household' && c.householdId && app.myMember()?.householdId === c.householdId) {
+    const guests = (c.memberIds || []).map((id) => app.member(id)).filter((m) => m && m.householdId !== c.householdId).map((m) => m.name);
+    if (guests.length) return `${listJoin(guests)} & ${c.name || 'us'}`;
+  }
   return c.name || listJoin(others);
+}
+
+// Start a chat: pick one person for a private chat, or several for a group (a name is asked for only then).
+async function newChat(app, picked = [], groupName = '') {
+  const st = app.state;
+  const people = Object.values(st.members).filter((m) => m.id !== st.me).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const r = await sheet({ title: 'New message', intro: 'Only the people you check will see it. To reach the whole family, use the Everyone chat.', submit: 'Start chat', fields: [
+    { name: 'ids', label: 'Who do you want to message?', type: 'checks', value: picked, options: people.map((m) => ({ value: m.id, label: m.name + (m.uid ? '' : " (hasn't joined yet)") })) },
+    { name: 'name', label: 'Group name (optional)', placeholder: 'Siblings', value: groupName, hidden: picked.length < 2 },
+  ], onOpen: (form) => {
+    // The group name only shows once two or more people are picked (and never pops the keyboard over the list).
+    const nameField = form.elements.name.closest('.field');
+    form.addEventListener('change', () => { nameField.style.display = form.querySelectorAll('input[name="ids"]:checked').length > 1 ? '' : 'none'; });
+  } });
+  if (!r || !r.ids.length) return;
+  try { app.go('#/chat/' + encodeURIComponent(await app.chatFor(r.ids, r.ids.length > 1 ? { name: r.name || listJoin(r.ids.map((id) => app.member(id)?.name).filter(Boolean)), kind: 'group' } : {}))); }
+  catch (er) { toast(why("That chat couldn't be started.", er), 8000); }
 }
 
 export function mount(root, app, key, args) {
@@ -50,6 +74,7 @@ function list(root, app) {
         <div class="top-btns">${unreadIds.length > 1 ? `<button class="btn sm ghost" data-act="read-all">${icon('check', 15)} Mark all read</button>` : ''}
         <button class="btn sm" data-act="new-chat">${icon('plus', 15)} New</button></div></header>
       ${pushCard()}
+      ${app.otherUnread().map((o) => `<section class="block"><button class="card li other-circle" data-other="${esc(o.cid)}"><span class="sq soft">${icon('family', 20)}</span><span class="li-main"><span class="li-title">New messages in ${esc(o.name)}</span><span class="li-sub">Tap to go to that family circle</span></span><i class="unread" aria-hidden="true"></i></button></section>`).join('')}
       <section class="block"><div class="card list">
         ${rows.map((c) => {
           const unread = c.lastBy && c.lastBy !== st.me && (c.lastAt || 0) > (c.reads?.[st.me] || 0);
@@ -68,30 +93,21 @@ function list(root, app) {
   };
   const onClick = async (e) => {
     if (e.target.closest('[data-act="new-chat"]')) {
-      // Pick one person for a private chat, or several for a group (a name is asked for only then).
-      const people = Object.values(st.members).filter((m) => m.id !== st.me).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      // The group name only shows once two or more people are picked (and never pops the keyboard over the list).
-      const r = await sheet({ title: 'New message', submit: 'Start chat', fields: [
-        { name: 'ids', label: 'Who do you want to message?', type: 'checks', value: [], options: people.map((m) => ({ value: m.id, label: m.name })) },
-        { name: 'name', label: 'Group name (optional)', placeholder: 'Siblings', hidden: true },
-      ], onOpen: (form) => {
-        const nameField = form.elements.name.closest('.field');
-        form.addEventListener('change', () => { nameField.style.display = form.querySelectorAll('input[name="ids"]:checked').length > 1 ? '' : 'none'; });
-      } });
-      if (!r || !r.ids.length) return;
-      try { app.go('#/chat/' + encodeURIComponent(await app.chatFor(r.ids, r.ids.length > 1 ? { name: r.name || listJoin(r.ids.map((id) => app.member(id)?.name).filter(Boolean)), kind: 'group' } : {}))); }
-      catch (er) { toast(why("That chat couldn't be started.", er), 8000); }
+      await newChat(app);
       return;
     }
     if (e.target.closest('[data-act="read-all"]')) {
       // Clears every unread dot (and the number on the Home Screen icon) in one tap.
-      const now = Date.now(), ids = app.chatList().filter((c) => c.lastBy && c.lastBy !== st.me && (c.lastAt || 0) > (c.reads?.[st.me] || 0)).map((c) => c.id);
-      ids.forEach((id) => { st.chats[id].reads = { ...(st.chats[id].reads || {}), [st.me]: now }; });
+      const ids = app.chatList().filter((c) => c.lastBy && c.lastBy !== st.me && (c.lastAt || 0) > (c.reads?.[st.me] || 0)).map((c) => c.id);
+      const upTo = Object.fromEntries(ids.map((id) => [id, st.chats[id].lastAt]));
+      ids.forEach((id) => { st.chats[id].reads = { ...(st.chats[id].reads || {}), [st.me]: upTo[id] }; });
       render(); app.emit();
-      await Promise.all(ids.map((id) => S.update(app.path('chats/' + id), { ['reads.' + st.me]: now }).catch(() => {})));
+      await Promise.all(ids.map((id) => S.update(app.path('chats/' + id), { ['reads.' + st.me]: upTo[id] }).catch(() => {})));
       toast(`${ids.length} chats marked read.`);
       return;
     }
+    const other = e.target.closest('[data-other]');
+    if (other) { const o = st.others[other.dataset.other]; app.switchCircle(other.dataset.other, o?.name || '', '#/chats'); return; }
     pushCardClick(e, st.uid, render, toast);
   };
   root.addEventListener('click', onClick);
@@ -113,6 +129,7 @@ function conversation(root, app, chatId) {
         <div class="convo-title"><b id="ct"></b><small id="cs"></small></div>
         <button type="button" class="icon-btn" id="mute"></button>
       </header>
+      <div class="chat-note" id="note" hidden></div>
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <div class="pending" id="pending" hidden></div>
       <form class="composer" id="composer">
@@ -126,7 +143,8 @@ function conversation(root, app, chatId) {
   const box = root.querySelector('#msgs');
   const ta = root.querySelector('#msg');
   const pending = root.querySelector('#pending');
-  try { const d = sessionStorage.getItem('oc-draft-' + chatId); if (d) { ta.value = d; sessionStorage.removeItem('oc-draft-' + chatId); } } catch (e) {}
+  try { const k = `oc-draft-${st.cid}-${chatId}`, d = sessionStorage.getItem(k); if (d) { ta.value = d; sessionStorage.removeItem(k); } } catch (e) {}
+  clearNotice(`chat-${st.cid}-${chatId}`);
 
   const head = () => {
     const c = st.chats[chatId];
@@ -137,18 +155,53 @@ function conversation(root, app, chatId) {
     const hh = c.kind === 'everyone' ? null : app.household(c.householdId) || (hids.length === 1 ? app.household(hids[0]) : null);
     const convo = root.querySelector('.convo');
     if (hh) { convo.style.setProperty('--chat', hhColor(hh)); convo.style.setProperty('--chat-ink', hhInk(hh)); convo.style.setProperty('--chat-edge', hhEdge(hh)); } else { convo.style.removeProperty('--chat'); convo.style.removeProperty('--chat-ink'); convo.style.removeProperty('--chat-edge'); }
-    const names = c.kind === 'everyone' ? 'The whole family' : listJoin((c.memberIds || []).map((id) => (id === st.me ? 'You' : app.member(id)?.name)).filter(Boolean));
+    const everybody = Object.values(st.members);
+    const names = c.kind === 'everyone' ? `All ${everybody.length} people in ${st.circle?.name || 'this circle'}` : listJoin((c.memberIds || []).map((id) => (id === st.me ? 'You' : app.member(id)?.name)).filter(Boolean));
     root.querySelector('#cs').textContent = names;
     const mb = root.querySelector('#mute'), m = isMuted(app, chatId);
     mb.innerHTML = icon(m ? 'belloff' : 'bell', 20);
     mb.setAttribute('aria-label', m ? 'Muted. Tap to get notifications for this chat again' : 'Mute notifications for this chat');
     mb.classList.toggle('on', m);
+    // Say who gets the message, right where it's typed, and what could keep someone from seeing it.
+    const title = chatTitle(app, c);
+    ta.placeholder = c.kind === 'everyone' ? "Message everyone" : `Message ${title}`;
+    const notes = [];
+    if (m) notes.push(`<span>${icon('belloff', 14)} Notifications from this chat are off for you.</span> <button type="button" class="linkish" data-note="unmute">Turn on</button>`);
+    if (c.kind !== 'everyone' && everybody.length) {
+      const ids = (c.memberIds || []).filter((id) => id !== st.me);
+      const waiting = ids.map((id) => app.member(id)).filter((x) => x && !x.uid).map((x) => x.name);
+      const gone = ids.filter((id) => !app.member(id)).length;
+      const missing = c.kind === 'household' && c.householdId ? app.membersOf(c.householdId).filter((x) => !(c.memberIds || []).includes(x.id)).map((x) => x.name) : [];
+      if (waiting.length) notes.push(`<span>${esc(listJoin(waiting))} ${waiting.length > 1 ? "haven't" : "hasn't"} joined yet, so ${waiting.length > 1 ? "they won't" : "won't"} see messages here until then.</span>`);
+      if (missing.length) notes.push(`<span>${esc(listJoin(missing))} ${missing.length > 1 ? "aren't" : "isn't"} in this chat.</span> <button type="button" class="linkish" data-note="household">Start one with the whole household</button>`);
+      else if (gone) notes.push(`<span>${gone > 1 ? `${gone} people` : 'Someone'} in this chat ${gone > 1 ? 'are' : 'is'} no longer in the circle. If they rejoined, they won't see this chat.</span> <button type="button" class="linkish" data-note="new">Start a new one</button>`);
+    }
+    const note = root.querySelector('#note'), html = notes.map((n) => `<p>${n}</p>`).join('');
+    if (note.dataset.html !== html) { note.dataset.html = html; note.innerHTML = html; note.hidden = !html; }
   };
-  root.querySelector('#mute').addEventListener('click', async () => {
-    const m = !isMuted(app, chatId);
-    st.prefs = { ...(st.prefs || {}), muted: { ...(st.prefs?.muted || {}), [chatId]: m } }; head();
+  root.querySelector('#note').addEventListener('click', async (e) => {
+    const what = e.target.closest('[data-note]')?.dataset.note, c = st.chats[chatId];
+    if (!what || !c) return;
+    if (what === 'unmute') setMuted(false);
+    if (what === 'new') newChat(app, (c.memberIds || []).filter((id) => id !== st.me && app.member(id)), c.kind === 'group' ? c.name : '');
+    if (what === 'household') {
+      try {
+        // The household plus everyone already in this chat who's still in the circle.
+        const ids = [...new Set([...app.membersOf(c.householdId).map((x) => x.id), ...(c.memberIds || []).filter((id) => app.member(id))])];
+        app.go('#/chat/' + encodeURIComponent(await app.chatFor(ids, { name: c.name, kind: 'household', householdId: c.householdId })));
+      } catch (er) { toast(why("That chat couldn't be started.", er), 8000); }
+    }
+  });
+  const setMuted = async (m) => {
+    const old = chatId === 'everyone' ? {} : { [chatId]: m };
+    st.prefs = { ...(st.prefs || {}), muted: { ...(st.prefs?.muted || {}), ...old, [muteKey(app, chatId)]: m } }; head();
     try { await S.set('users/' + st.uid, { prefs: st.prefs }, true); toast(m ? 'Muted. No notifications from this chat on your phones.' : 'Notifications for this chat are back on.'); }
     catch (e) { toast(why("That setting didn't save.", e), 6000); }
+  };
+  // Muting asks first: the bell is easy to tap by mistake, and it stops this chat's notifications on every device.
+  root.querySelector('#mute').addEventListener('click', async () => {
+    if (isMuted(app, chatId)) { setMuted(false); return; }
+    if (await confirmBox('Turn off notifications for this chat?', "You'll still get the messages, but your phone won't tell you about new ones.", 'Turn off')) setMuted(true);
   });
 
   const media = (m) => (m.media || []).map((f) => {
@@ -198,9 +251,10 @@ function conversation(root, app, chatId) {
 
   const markRead = () => {
     const c = st.chats[chatId];
+    if (document.visibilityState !== 'visible') return; // open in a hidden tab isn't read
     if (!c || !c.lastAt || (c.reads?.[st.me] || 0) >= c.lastAt || lastMarked >= c.lastAt) return;
     lastMarked = c.lastAt;
-    S.update(app.path('chats/' + chatId), { ['reads.' + st.me]: Date.now() }).catch(() => {});
+    S.update(app.path('chats/' + chatId), { ['reads.' + st.me]: c.lastAt }).catch(() => {});
   };
 
   // Messages with photos show straight away as a "Sending" bubble with the pictures and progress, until they're saved.
@@ -331,17 +385,14 @@ function conversation(root, app, chatId) {
     });
   };
   listen();
-  // While this chat is on screen, the server skips buzzing this person's phones for it (see functions/notify.js).
-  const viewing = (on) => S.set('users/' + st.uid, { viewing: on ? { chatId, at: Date.now() } : null }, true).catch(() => {});
-  const beat = () => viewing(document.visibilityState === 'visible');
-  const beatT = setInterval(() => { if (document.visibilityState === 'visible') viewing(true); }, 45000);
-  document.addEventListener('visibilitychange', beat);
-  beat();
+  // Coming back to the app with this chat open: now it's been read.
+  const onShow = () => { if (document.visibilityState === 'visible') { markRead(); clearNotice(`chat-${st.cid}-${chatId}`); } };
+  document.addEventListener('visibilitychange', onShow);
   box.addEventListener('scroll', () => {
     if (loadingOlder || box.scrollTop > 150 || msgs.length < shown) return;
     loadingOlder = true; shown += PAGE; listen();
   }, { passive: true });
   const off = app.on(() => { head(); markRead(); });
   head();
-  return { destroy: () => { unsub(); off(); closeBar(); clearInterval(beatT); document.removeEventListener('visibilitychange', beat); viewing(false); } };
+  return { destroy: () => { unsub(); off(); closeBar(); document.removeEventListener('visibilitychange', onShow); } };
 }

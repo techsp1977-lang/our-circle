@@ -88,6 +88,14 @@ export function setBadge(n, chatIds = []) {
   try { caches?.open(BADGE_CACHE).then((c) => c.put(BADGE_KEY, new Response(JSON.stringify({ chats: chatIds })))).catch(() => {}); } catch (e) {}
 }
 
+// Reading a chat here: take its notification off this device's screen (other devices still get theirs).
+export async function clearNotice(tag) {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    (await reg?.getNotifications?.({ tag }) || []).forEach((n) => n.close());
+  } catch (e) { /* not supported here */ }
+}
+
 // Keep this phone's notifications working: phones (iPhones especially) sometimes renew or drop their push
 // address, and a phone that stopped getting pushes was also removed on the server. Each time the app opens with
 // notifications allowed, save the current address again (or get a new one).

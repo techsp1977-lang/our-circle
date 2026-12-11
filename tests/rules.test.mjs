@@ -405,3 +405,36 @@ test('app: a household manager fixes a birthday in their household; others still
   await assertFails(deleteDoc(doc(as('uB'), `${C}/events/e1`)));                            // someone else's birthday
   await assertSucceeds(deleteDoc(doc(as('uC'), `${C}/events/eD`)));
 });
+
+// ───────── who gets which messages ─────────
+const sendTo = (uid, mid, chatId) => { // what the app's Send does: the message and the chat's preview, together
+  const db = as(uid), b = writeBatch(db);
+  b.set(doc(db, `${C}/chats/${chatId}/messages/x1`), { by: mid, text: 'hi', media: [], at: 9 });
+  b.update(doc(db, `${C}/chats/${chatId}`), { lastText: 'hi', lastAt: 9, lastBy: mid, [`sent.${mid}`]: 9, [`reads.${mid}`]: 9 });
+  return b.commit();
+};
+const canRead = async (uid, chatId) => (await getDocs(collection(as(uid), `${C}/chats/${chatId}/messages`)).catch(() => ({ size: 0 }))).size === 1;
+const listed = async (uid, mid) => (await getDocs(query(collection(as(uid), `${C}/chats`), where('memberIds', 'array-contains', mid)))).docs.map((d) => d.id);
+const { strict: eq } = await import('node:assert');
+
+test('delivery: "Message everyone" reaches every person in the circle, and nobody outside it', async () => {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'circles/c2/access/uX'), { memberId: 'mX', role: 'admin' }));
+  await assertSucceeds(sendTo('uB', 'mB', 'everyone'));
+  for (const u of ['uA', 'uB', 'uC']) { eq.equal(await canRead(u, 'everyone'), true, u); eq.equal((await getDoc(doc(as(u), `${C}/chats/everyone`))).data().lastText, 'hi'); }
+  for (const u of ['uX', 'uNobody']) eq.equal(await canRead(u, 'everyone'), false, u);
+});
+test('delivery: a one-person message reaches only those two', async () => {
+  await assertSucceeds(setDoc(doc(as('uA'), `${C}/chats/p_mA_mB`), { kind: 'direct', name: '', memberIds: ['mA', 'mB'], householdId: null, ...chatBase }));
+  await assertSucceeds(sendTo('uA', 'mA', 'p_mA_mB'));
+  eq.equal(await canRead('uA', 'p_mA_mB'), true); eq.equal(await canRead('uB', 'p_mA_mB'), true);
+  eq.equal(await canRead('uC', 'p_mA_mB'), false);
+  eq.ok((await listed('uB', 'mB')).includes('p_mA_mB')); eq.ok(!(await listed('uC', 'mC')).includes('p_mA_mB'));
+  await assertFails(sendTo('uC', 'mC', 'p_mA_mB'));
+});
+test('delivery: a group message reaches only the group, not even a circle owner who is not in it', async () => {
+  await assertSucceeds(setDoc(doc(as('uB'), `${C}/chats/p_mB_mC_mD`), { kind: 'group', name: 'Cousins', memberIds: ['mB', 'mC', 'mD'], householdId: null, ...chatBase }));
+  await assertSucceeds(sendTo('uB', 'mB', 'p_mB_mC_mD'));
+  eq.equal(await canRead('uB', 'p_mB_mC_mD'), true); eq.equal(await canRead('uC', 'p_mB_mC_mD'), true);
+  eq.equal(await canRead('uA', 'p_mB_mC_mD'), false); // uA is the circle owner
+  await assertFails(updateDoc(doc(as('uB'), `${C}/chats/p_mB_mC_mD`), { memberIds: ['mA', 'mB', 'mC', 'mD'] }));
+});

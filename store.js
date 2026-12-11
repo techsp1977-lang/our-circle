@@ -95,6 +95,24 @@ async function firebaseImpl() {
     return F.query(...parts);
   };
 
+  // Firebase gives up on a live listener after any error. Start it again (waiting longer each time) so messages
+  // keep arriving without reopening the app. What's already on screen stays, unless we're no longer allowed to see it.
+  const keepWatching = (path, query, onData, onGone) => {
+    let off = null, timer = null, stopped = false, tries = 0, got = false;
+    const begin = () => {
+      off = F.onSnapshot(query, (s) => { tries = 0; got = true; onData(s); }, (e) => {
+        console.warn(path, e);
+        if (stopped) return;
+        const denied = e?.code === 'permission-denied';
+        if (!got || denied) onGone();
+        if (denied && tries >= 4) return;
+        timer = setTimeout(begin, Math.min(60000, 2000 * 2 ** tries++));
+      });
+    };
+    begin();
+    return () => { stopped = true; clearTimeout(timer); off?.(); };
+  };
+
   return {
     onAuth: (cb) => A.onAuthStateChanged(a, (u) => cb(u ? { uid: u.uid, email: u.email } : null)),
     uid: () => a.currentUser?.uid || null,
@@ -143,10 +161,9 @@ async function firebaseImpl() {
       }
       await b.commit();
     },
-    watchDoc: (path, cb) => F.onSnapshot(F.doc(db, path), (s) => cb(withId(s)), (e) => { console.warn(path, e); cb(null); }),
-    watchColl: (path, q, cb) => F.onSnapshot(buildQuery(path, q),
-      (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      (e) => { console.warn(path, e); cb([]); }),
+    watchDoc: (path, cb) => keepWatching(path, F.doc(db, path), (s) => cb(withId(s)), () => cb(null)),
+    watchColl: (path, q, cb) => keepWatching(path, buildQuery(path, q),
+      (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => cb([])),
     getColl: async (path, q) => (await F.getDocs(buildQuery(path, q))).docs.map((d) => ({ id: d.id, ...d.data() })),
     upload: (path, file, onProgress, opts = {}) => new Promise((resolve, reject) => {
       // Uploads the original file untouched (no shrinking).

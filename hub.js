@@ -145,9 +145,9 @@ export function mount(root, app) {
       case 'msg-member': app.go('#/chat/' + (await app.chatFor([id]))); break;
       case 'celebrate': {
         const ev = st.events.find((x) => x.id === id);
-        const ids = (ev.memberIds || []).filter((m) => m !== st.me);
+        const ids = (ev.memberIds || []).filter((m) => m !== st.me && app.member(m));
         const chatId = ids.length ? await app.chatFor(ids, { name: listJoin(ids.map((m) => app.member(m)?.name)), kind: 'group' }) : 'everyone';
-        try { sessionStorage.setItem('oc-draft-' + chatId, b.dataset.text || ''); } catch (er) {}
+        try { sessionStorage.setItem(`oc-draft-${st.cid}-${chatId}`, b.dataset.text || ''); } catch (er) {}
         app.go('#/chat/' + chatId);
         break;
       }
@@ -334,7 +334,7 @@ async function newGroup(app) {
     submit: 'Start group',
     fields: [
       { name: 'name', label: 'Group name', placeholder: 'Siblings', required: true },
-      { name: 'ids', label: 'Who is in it?', type: 'checks', value: [], options: people.map((m) => ({ value: m.id, label: m.name })) },
+      { name: 'ids', label: 'Who is in it?', type: 'checks', value: [], options: people.map((m) => ({ value: m.id, label: m.name + (m.uid ? '' : " (hasn't joined yet)") })) },
     ],
   });
   if (!r || !r.ids.length) return;

@@ -66,7 +66,7 @@ self.addEventListener('fetch', (e) => {
 });
 
 // ───────── Phone notifications for new messages ─────────
-// The server sends { title, body, tag, url }. iPhone requires every push to show a notification.
+// The server sends { title, body, tag, url, cid } (cid: which family circle it's from). iPhone requires every push to show a notification.
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (er) { d = { body: e.data?.text?.() || '' }; }
@@ -77,7 +77,7 @@ self.addEventListener('push', (e) => {
       renotify: true,
       icon: './oc-icon-192.png',
       badge: './oc-icon-192.png',
-      data: { url: d.url || '#/chats' },
+      data: { url: d.url || '#/chats', cid: d.cid || '' },
     });
     // The red number on the Home Screen icon: the chats with unread messages (saved by the app), plus this one.
     try {
@@ -88,7 +88,7 @@ self.addEventListener('push', (e) => {
       await self.navigator.setAppBadge?.(chats.length);
     } catch (er) { try { await self.navigator.setAppBadge?.(1); } catch (e2) {} }
     // An open app updates its own unread dot and banner from the database; tell it to refresh the badge.
-    (await self.clients.matchAll({ type: 'window' })).forEach((c) => c.postMessage({ type: 'push' }));
+    (await self.clients.matchAll({ type: 'window' })).forEach((c) => c.postMessage({ type: 'push', tag: d.tag || '', hash: d.url || '', cid: d.cid || '' }));
   })());
 });
 
@@ -96,11 +96,13 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const hash = String(e.notification.data?.url || '#/chats');
-  const target = new URL('./' + (hash.startsWith('#') ? hash : '#/chats'), self.registration.scope).href;
+  // The family circle the message is from, so it never opens the same-named chat in another family.
+  const cid = /^[\w-]+$/.test(e.notification.data?.cid || '') ? e.notification.data.cid : '';
+  const target = new URL('./' + (cid ? '?circle=' + cid : '') + (hash.startsWith('#') ? hash : '#/chats'), self.registration.scope).href;
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const w = wins.find((c) => c.url.startsWith(self.registration.scope));
-    if (w) { await w.focus(); w.postMessage({ type: 'open', hash }); return; }
+    if (w) { await w.focus(); w.postMessage({ type: 'open', hash, cid }); return; }
     await self.clients.openWindow(target);
   })());
 });

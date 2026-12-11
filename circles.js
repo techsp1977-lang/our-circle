@@ -19,13 +19,14 @@ export async function openSwitcher(app) {
   document.querySelectorAll('.sheet-wrap.circles-sheet').forEach((w) => w.remove());
   const wrap = document.createElement('div');
   wrap.className = 'sheet-wrap circles-sheet';
+  const unread = (cid) => app.otherUnread().some((o) => o.cid === cid);
   const paint = (rows) => {
     wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Your circles">
       <div class="sheet-head"><h2>Your circles</h2><button type="button" class="icon-btn" data-x aria-label="Close">${icon('x')}</button></div>
       <div class="card list circle-list">
         ${rows ? rows.map((c) => `<button class="li" data-cid="${esc(c.id)}" ${c.current ? 'aria-current="true"' : ''}>
           <span class="sq soft">${icon('family', 20)}</span>
-          <span class="li-main"><span class="li-title">${esc(c.name)}</span>${c.current ? '<span class="li-sub">You\'re here</span>' : ''}</span>
+          <span class="li-main"><span class="li-title">${esc(c.name)}</span>${c.current ? '<span class="li-sub">You\'re here</span>' : unread(c.id) ? '<span class="li-sub strong">New messages</span>' : ''}</span>
           ${c.current ? icon('check', 18) : icon('next', 18)}
         </button>`).join('') : '<p class="pad muted">Loading…</p>'}
       </div>

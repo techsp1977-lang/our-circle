@@ -195,6 +195,12 @@ body[data-view="chat"] .tabbar { display: none; }
 .media { margin-top: 6px; }
 .media img, .media video { border-radius: 12px; max-height: 320px; width: auto; }
 .dl { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-caption1); font-weight: var(--weight-semibold); margin-top: 4px; color: inherit; opacity: .85; }
+.chat-note { flex: none; padding: 8px var(--space-4); font-size: var(--text-footnote); line-height: var(--lh-footnote); color: var(--label-secondary); background: var(--bg-secondary); border-bottom: 0.5px solid var(--separator); }
+.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-note[hidden] { display: none; }
+.chat-note p { margin: 2px 0; }
+.chat-note .linkish { min-height: 32px; }
+.other-circle { width: 100%; text-align: left; }
 .pending { padding: 6px var(--space-4); font-size: var(--text-footnote); color: var(--label-secondary); background: var(--bg); border-top: 0.5px solid var(--separator); }
 .composer { display: flex; align-items: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom)); background: var(--glass-bg-thick); -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); border-top: 0.5px solid var(--separator); }
 .composer textarea { flex: 1 1 auto; resize: none; border: 0.5px solid var(--separator); border-radius: 20px; padding: 10px 14px; min-height: var(--hit); max-height: 140px; background: var(--bg); font-size: max(16px, var(--text-body)); }
