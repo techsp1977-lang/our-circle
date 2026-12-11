@@ -208,6 +208,16 @@ function layout(app, draft = null) {
   return { nodes: all, W, H };
 }
 
+// Each bubble floats on its own beat. The start is tied to the clock, so when the page redraws (a new message, say)
+// every bubble carries on from where it was instead of jumping.
+const floatStart = (n) => `-${(performance.now() / 1000 + n % 40).toFixed(2)}s`;
+function floatSeed(id) {
+  let n = 0;
+  for (const ch of String(id)) n = (n * 31 + ch.charCodeAt(0)) % 997;
+  return n;
+}
+const floatVars = (id) => { const n = floatSeed(id); return `--t:${(3.6 + (n % 9) * 0.2).toFixed(1)}s;--dl:${floatStart(n)};`; };
+
 function bubbleHTML(app, n, cel) {
   const h = n.h, people = app.membersOf(h.id);
   const mine = h.id === app.myMember()?.householdId;
@@ -215,10 +225,10 @@ function bubbleHTML(app, n, cel) {
   const c = cel[h.id];
   const sparks = c ? (c.kind === 'bday' ? ['🎈', '🎂', '🎉', '🎈', '🎁'] : c.kind === 'anniv' ? ['💕', '💗', '💞', '💖', '💕'] : c.kind === 'new' ? ['✨', '👶', '🍼', '✨', '💫'] : ['🎉', '✨', '🎊', '🎓', '✨']) : [];
   return `<button type="button" class="fam-bub ${hhLight(h) ? 'light' : ''} ${mine ? 'mine' : ''} ${n.isHead ? 'head' : ''} ${c ? 'cel cel-' + c.kind : ''}" data-act="hh-open" data-id="${esc(h.id)}"
-      style="left:${Math.round(n.x - n.d / 2)}px;top:${Math.round(n.y)}px;width:${n.d}px;height:${n.d}px;${hhVars(h)}"
+      style="left:${Math.round(n.x - n.d / 2)}px;top:${Math.round(n.y)}px;width:${n.d}px;height:${n.d}px;${floatVars(h.id)}${hhVars(h)}"
       aria-label="${esc(h.name)}${mine ? ', your family' : ''}${c ? ', ' + esc(c.text) : ''}${due ? ', time to check in' : ''}. Open">
       ${c ? '<span class="bub-halo" aria-hidden="true"></span>' : ''}
-      <span class="bub-fill" aria-hidden="true"></span>
+      <span class="bub-fill" aria-hidden="true"><i class="bub-film"></i><i class="bub-swirl"></i><i class="bub-glint"></i></span>
       ${c ? `<span class="bub-sparks" aria-hidden="true">${sparks.map((e, j) => `<i style="--j:${j}">${e}</i>`).join('')}</span>` : ''}
       <span class="bub-people" style="--a:${n.a}px;width:${n.cols * (n.a + 6)}px">
         ${people.length > 1 ? `<span class="bub-hh">${mine ? 'You · ' : ''}${names(h.name)}</span>` : ''}
@@ -303,6 +313,14 @@ export function drawMap(app, root) {
   apply();
   if (viewEl.dataset.wired) return;
   viewEl.dataset.wired = '1';
+  // Scrolled out of sight: the bubbles hold still, to save battery.
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver((es) => {
+      const rest = !es[es.length - 1].isIntersecting;
+      if (!rest) map.querySelectorAll('.fam-bub').forEach((b) => b.style.setProperty('--dl', floatStart(floatSeed(b.dataset.id))));
+      viewEl.classList.toggle('resting', rest);
+    }).observe(viewEl);
+  }
 
   // ───────── arranging by hand (circle owners) ─────────
   const ARR_OVER = 26; // how far circles may overlap: enough to bunch a family together, without covering faces or names
