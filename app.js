@@ -227,12 +227,14 @@ app.back = (fallback) => {
   goingBack = true;
   app.go(to || fallback);
 };
+// Back from a chat always goes home to the family circles, scrolled where you left them.
+app.home = () => { pagesBefore.length = 0; goingBack = true; app.go('#/family'); };
 // Any link marked data-back="#/somewhere" goes back the same way (its href is the fallback).
 document.addEventListener('click', (e) => {
-  const a = e.target.closest('[data-back]');
+  const a = e.target.closest('[data-back], [data-home]');
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
   e.preventDefault();
-  app.back(a.dataset.back);
+  if (a.hasAttribute('data-home')) app.home(); else app.back(a.dataset.back);
 });
 
 async function route() {

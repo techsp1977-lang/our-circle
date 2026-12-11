@@ -125,7 +125,7 @@ function conversation(root, app, chatId) {
   root.innerHTML = `
     <div class="convo">
       <header class="convo-head">
-        <a class="icon-btn" href="#/chats" data-back="#/chats" aria-label="Back">${icon('back')}</a>
+        <a class="icon-btn" href="#/family" data-home aria-label="Back to Our Family">${icon('back')}</a>
         <div class="convo-title"><b id="ct"></b><small id="cs"></small></div>
         <button type="button" class="icon-btn" id="mute"></button>
       </header>
