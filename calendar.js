@@ -18,13 +18,15 @@ function itemHTML(app, ev, day, t) {
   </button>`;
 }
 
+let lastOthers = {};
 export function mount(root, app) {
-  let others = []; // your other circles, for "Copy dates from another circle"
+  let drawn = '';
+  let others = lastOthers.uid === app.state.uid + app.state.cid ? lastOthers.rows : []; // your other circles, for "Copy dates from another circle"
   const render = () => {
     const t = today(), st = app.state;
     const months = byMonth(app, { months: 14, from: `${t.slice(0, 7)}-01` });
     const any = months.some((m) => m.items.length);
-    root.innerHTML = `
+    const html = `
       <header class="top"><div><div class="eyebrow">${esc(st.circle?.name || '')}</div><h1 class="display">Calendar</h1></div>
         <button class="btn sm" data-add>${icon('plus', 16)} Add</button></header>
       <p class="hint pad-x">The next 14 months.</p>
@@ -35,6 +37,9 @@ export function mount(root, app) {
           <div class="card list">${items.map(({ ev, occ }) => itemHTML(app, ev, occ.start, t)).join('')}</div>
         </section>`).join('')
       : '<section class="block"><button class="card empty-card" data-add>Nothing on the calendar yet. Add a trip or family event, and add birthdays and anniversaries on My page.</button></section>'}`;
+    if (html === drawn) return;
+    drawn = html;
+    root.innerHTML = html;
   };
   const onClick = (e) => {
     const b = e.target.closest('button');
@@ -49,6 +54,6 @@ export function mount(root, app) {
   root.addEventListener('click', onClick);
   const off = app.on(render);
   render();
-  listCircles(app).then((rows) => { others = rows.filter((c) => !c.current); if (others.length) render(); }).catch(() => {});
+  listCircles(app).then((rows) => { others = rows.filter((c) => !c.current); lastOthers = { uid: app.state.uid + app.state.cid, rows: others }; render(); }).catch(() => {});
   return { destroy: () => { off(); root.removeEventListener('click', onClick); } };
 }

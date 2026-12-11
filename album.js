@@ -78,11 +78,15 @@ async function maybeAskUpgrade(app) {
   if (ok) upgradeStorage(app);
 }
 
+const gridShown = {}; // how many albums were showing, per circle
 function grid(root, app) {
   const st = app.state;
-  let posts = [];
+  const cid = st.cid, PAGE = 24;
+  let shown = gridShown[cid] || PAGE;
+  const query = () => [`circles/${cid}/album`, { orderBy: ['at', 'desc'], limit: shown }];
+  let posts = S.lastColl(...query()) || [], loaded = posts.length > 0, drawn = '';
   let render = () => {
-    root.innerHTML = `
+    const html = `
       <header class="top"><div><div class="eyebrow">${esc(st.circle?.name || '')}</div><h1 class="display">Family Album</h1></div>
       </header>
       <section class="block row-btns album-new">
@@ -90,13 +94,16 @@ function grid(root, app) {
         <button class="btn ghost grow" data-act="share-videos">${icon('video', 18)} Add video</button>
       </section>
       ${storageBar(app)}
-      ${posts.length ? '' : '<p class="hint pad-x">Photos and videos shared here go to the whole family. Originals are kept at full quality.</p>'}
+      ${posts.length || !loaded ? '' : '<p class="hint pad-x">Photos and videos shared here go to the whole family. Originals are kept at full quality.</p>'}
       <section class="block album-grid">
         ${posts.map((p) => `<a class="album-card" href="#/album/${encodeURIComponent(p.id)}" aria-label="${esc(p.title || 'Untitled')}, ${(p.media || []).length} item${(p.media || []).length === 1 ? '' : 's'}, by ${esc(app.member(p.by)?.name || 'family')}">
           ${tile(p.media?.[0])}
           <span class="album-meta"><b>${esc(p.title || 'Untitled')}</b><small>${(p.media || []).length} · ${dayText(p)}</small></span>
-        </a>`).join('') || `<button class="card empty-card" data-act="share">Create the first album, like a birthday party or a trip.</button>`}
+        </a>`).join('') || (!loaded ? '<span class="album-card wait" aria-hidden="true"><span class="cover"></span><span class="album-meta">&nbsp;</span></span>'.repeat(4) : `<button class="card empty-card" data-act="share">Create the first album, like a birthday party or a trip.</button>`)}
       </section>`;
+    if (html === drawn) return;
+    drawn = html;
+    root.innerHTML = html;
   };
   const onClick = (e) => {
     if (e.target.closest('[data-act="upgrade"]')) upgradeStorage(app);
@@ -106,9 +113,8 @@ function grid(root, app) {
   };
   root.addEventListener('click', onClick);
   // The newest albums first; more load as you scroll to the bottom (quick to open even after years of albums).
-  const PAGE = 24;
-  let shown = PAGE, unsub = () => {}, more = null;
-  const listen = () => { unsub(); unsub = S.watchColl(app.path('album'), { orderBy: ['at', 'desc'], limit: shown }, (rows) => { posts = rows; render(); }); };
+  let unsub = () => {}, more = null;
+  const listen = () => { unsub(); gridShown[cid] = shown; unsub = S.watchColl(...query(), (rows) => { posts = rows; loaded = true; render(); }); };
   const watchEnd = () => {
     more?.disconnect();
     const last = root.querySelector('.album-card:last-of-type');
@@ -264,16 +270,16 @@ async function sharePhotos(app, kind = null) {
 function post(root, app, id) {
   const st = app.state;
   const here = app.path('album/' + id);
-  let p = null, circles = [], gone = false; // circles: your other circles, each with its copy of this album (or none)
+  let drawn = '', p = S.lastDoc(here), circles = [], gone = false; // circles: your other circles, each with its copy of this album (or none)
   const copies = () => circles.filter((c) => c.doc);
   const mine = () => copies().filter((c) => c.doc.by === c.me || c.admin);
-  const refresh = async () => { const l = await withCopies(await otherCircles(app), id); if (!gone) { circles = l; if (p) render(); } return l; };
+  const refresh = async () => { const l = await withCopies(await otherCircles(app), id); if (!gone) { const was = JSON.stringify(circles.map((c) => [c.cid, !!c.doc])); circles = l; if (p && was !== JSON.stringify(l.map((c) => [c.cid, !!c.doc]))) render(); } return l; };
   const picked = (list) => circles.filter((c) => (list || []).includes(c.cid));
   const render = () => {
     if (!p) { root.innerHTML = '<p class="pad muted">Loading…</p>'; return; }
     const can = p.by === st.me || app.isAdmin();
     const items = p.media || [];
-    root.innerHTML = `
+    const html = `
       <header class="top"><a class="icon-btn" href="#/album" data-back="#/album" aria-label="Back">${icon('back')}</a>
         <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${esc(app.member(p.by)?.name || '')} · ${dayText(p)} · ${items.length} item${items.length === 1 ? '' : 's'}</div>${copies().length ? `<div class="muted small">Also in ${esc(nameList(copies()))}</div>` : ''}</div>
         ${can ? `<button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit')}</button>` : ''}</header>
@@ -283,6 +289,9 @@ function post(root, app, id) {
       <section class="block photo-wall">
         ${items.map((m, i) => `<button class="wall-item" data-open="${i}" aria-label="Open ${mediaKind(m) === 'video' ? 'video' : 'photo'} ${i + 1} of ${items.length}">${tile(m, 'wall-img')}</button>`).join('') || '<p class="hint">Photos are on their way. They show up here as each one finishes uploading.</p>'}
       </section>`;
+    if (html === drawn) return;
+    drawn = html;
+    root.innerHTML = html;
   };
   const onClick = async (e) => {
     const open = e.target.closest('[data-open]');

@@ -55,8 +55,21 @@ export const addToList = (path, field, items) => impl.addToList(path, field, ite
 export const removeFromList = (path, field, items) => impl.removeFromList(path, field, items);
 export const beforeSignOut = new Set();
 export const batch = (ops) => impl.batch(ops);
-export const watchDoc = (path, cb) => impl.watchDoc(path, cb);
-export const watchColl = (path, q, cb) => impl.watchColl(path, q || {}, cb);
+// Albums and messages are remembered while the app is open, so going back to one shows it at once (lastDoc, lastColl)
+// while the live copy loads. Only in memory, and only the latest 40.
+const kept = new Map();
+const keeps = (path) => /\/(album|messages)(\/|$)/.test(path);
+const keep = (path, key, v) => { if (!keeps(path)) return; kept.delete(key); kept.set(key, v); if (kept.size > 40) kept.delete(kept.keys().next().value); };
+const collKey = (path, q) => path + '?' + JSON.stringify(q || {});
+export const lastColl = (path, q) => kept.get(collKey(path, q))?.slice() || null;
+export const lastDoc = (path) => {
+  if (kept.has(path)) return kept.get(path);
+  const cut = path.lastIndexOf('/'), id = path.slice(cut + 1);
+  for (const [k, v] of kept) { const d = k.startsWith(path.slice(0, cut) + '?') && v.find((x) => x.id === id); if (d) return d; }
+  return null;
+};
+export const watchDoc = (path, cb) => impl.watchDoc(path, (d) => { keep(path, path, d); cb(d); });
+export const watchColl = (path, q, cb) => impl.watchColl(path, q || {}, (rows) => { keep(path, collKey(path, q), rows.slice()); cb(rows); });
 export const getColl = (path, q) => impl.getColl(path, q || {});
 // opts.by: marks the file as yours (so you can delete it if you change your mind); opts.onTask(task): lets
 // the caller cancel an upload that's still going.

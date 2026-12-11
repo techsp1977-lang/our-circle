@@ -10,15 +10,20 @@ import { today, monShort, dayNum, whenText, rangeText, diffDays, weekday, shortD
 import { upcoming, happeningToday, headline, editEvent, canEdit, isCalendarType, typeOf, byMonth } from './events.js';
 
 
+let wroteOn = ''; // the day we last saw a journal page for
+
 export function mount(root, app) {
   const st = app.state;
-  let journalDone = false;
+  const jday = () => st.uid + today();
+  let journalDone = wroteOn === jday();
+  let drawn = ''; // what's on screen now
   let sayingShift = 0; // tap the saying to see the next one
   let famView = (() => { try { return localStorage.getItem('oc-famview') || 'circles'; } catch (e) { return 'circles'; } })();
 
-  const render = () => {
+  // soft: an update arrived; leave the page alone if nothing on it changed.
+  const render = (soft) => {
     const me = app.myMember();
-    if (!me) { root.innerHTML = '<p class="pad muted">Loading…</p>'; return; }
+    if (!me) { drawn = ''; root.innerHTML = '<p class="pad muted">Loading…</p>'; return; }
     const t = today();
 
     // Coming up: trips and family events
@@ -34,7 +39,7 @@ export function mount(root, app) {
     // Birthdays & big days: this month and next month only
 
 
-    root.innerHTML = `
+    const html = `
       <header class="top">
         <div>
           <h1 class="display"><button class="circle-switch" data-act="switch" aria-label="${esc(st.circle?.name || 'Our family')}. Switch circles">${esc(st.circle?.name || 'Our family')}<span class="chev" aria-hidden="true">${icon('next', 18)}</span></button></h1></div>
@@ -87,6 +92,12 @@ export function mount(root, app) {
         </a>
       </section>
       ${hasWords(app) ? '' : familyWords(app, t, sayingShift)}`;
+    // The circles are drawn from these.
+    const { usage, billing, ...circle } = st.circle || {};
+    const now = html + JSON.stringify([famView, circle, st.members, st.households, st.events, due.map((h) => h.id), app.isAdmin()]);
+    if (soft === true && now === drawn) return;
+    drawn = now;
+    root.innerHTML = html;
     if (famView === 'circles') drawMap(app, root);
   };
 
@@ -155,9 +166,9 @@ export function mount(root, app) {
     }
   };
   root.addEventListener('click', onClick);
-  const off = app.on(render);
+  const off = app.on(() => render(true));
   render();
-  S.get(`journals/${st.uid}/entries/${today()}`).then((d) => { journalDone = !!d; render(); }).catch(() => {});
+  S.get(`journals/${st.uid}/entries/${today()}`).then((d) => { wroteOn = d ? jday() : ''; if (journalDone !== !!d) { journalDone = !!d; render(); } }).catch(() => {});
   return { destroy: () => { off(); root.removeEventListener('click', onClick); } };
 }
 

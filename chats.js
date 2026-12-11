@@ -18,8 +18,9 @@ export function linkify(escaped) {
   });
 }
 // "Today 3:44 PM", "Yesterday 9:10 AM", "Mon 7:02 PM" (this week), else "Nov 28, 7:02 PM".
+const clock = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
 export function when(at) {
-  const d = new Date(at), now = new Date(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const d = new Date(at), now = new Date(), t = clock.format(d);
   const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((day(now) - day(d)) / 864e5);
   if (days === 0) return 'Today ' + t;
@@ -66,10 +67,11 @@ export function mount(root, app, key, args) {
 
 function list(root, app) {
   const st = app.state;
+  let drawn = '';
   const render = () => {
     const rows = app.chatList();
     const unreadIds = rows.filter((c) => c.lastBy && c.lastBy !== st.me && (c.lastAt || 0) > (c.reads?.[st.me] || 0)).map((c) => c.id);
-    root.innerHTML = `
+    const html = `
       <header class="top"><div><div class="eyebrow">${esc(st.circle?.name || '')}</div><h1 class="display">Chats</h1></div>
         <div class="top-btns">${unreadIds.length > 1 ? `<button class="btn sm ghost" data-act="read-all">${icon('check', 15)} Mark all read</button>` : ''}
         <button class="btn sm" data-act="new-chat">${icon('plus', 15)} New</button></div></header>
@@ -90,6 +92,9 @@ function list(root, app) {
         }).join('')}
       </div></section>
       <p class="hint center">Tap New to message one person or start a group. You can also tap a circle on the Family tab.</p>`;
+    if (html === drawn) return;
+    drawn = html;
+    root.innerHTML = html;
   };
   const onClick = async (e) => {
     if (e.target.closest('[data-act="new-chat"]')) {
@@ -378,12 +383,15 @@ function conversation(root, app, chatId) {
   // keeping your place.
   const PAGE = 60;
   let shown = PAGE, unsub = () => {}, loadingOlder = false;
+  const query = () => [app.path(`chats/${chatId}/messages`), { orderBy: ['at', 'desc'], limit: shown }];
   const listen = () => {
     unsub();
-    unsub = S.watchColl(app.path(`chats/${chatId}/messages`), { orderBy: ['at', 'desc'], limit: shown }, (rows) => {
+    unsub = S.watchColl(...query(), (rows) => {
       msgs = rows.reverse(); loadingOlder = false; renderMsgs(); markRead();
     });
   };
+  const last = S.lastColl(...query());
+  if (last?.length) { msgs = last.reverse(); renderMsgs(); } // opened before: show it at once
   listen();
   // Coming back to the app with this chat open: now it's been read.
   const onShow = () => { if (document.visibilityState === 'visible') { markRead(); clearNotice(`chat-${st.cid}-${chatId}`); } };

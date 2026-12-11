@@ -237,9 +237,41 @@ document.addEventListener('click', (e) => {
   if (a.hasAttribute('data-home')) app.home(); else app.back(a.dataset.back);
 });
 
+let routeNo = 0, stamp = 0;
+// The phone's own Back (a swipe from the edge, or the browser's button) goes to an entry we stamped earlier.
+function swipedBack() {
+  const n = history.state?.oc;
+  if (n) { const back = n < stamp; stamp = n; return back; }
+  stamp = Math.max(Date.now(), stamp + 1);
+  try { history.replaceState({ ...(history.state || {}), oc: stamp }, ''); } catch (e) {}
+  return false;
+}
+// Put the page back where it was scrolled. It may still be filling in, so keep trying briefly (until you touch it).
+function scrollBack(y, mine) {
+  const until = performance.now() + 700;
+  let touched = false;
+  const stop = () => { touched = true; };
+  const kinds = ['touchstart', 'wheel', 'keydown', 'pointerdown'];
+  kinds.forEach((k) => window.addEventListener(k, stop, { passive: true, once: true }));
+  const step = () => {
+    if (!touched && mine === routeNo) {
+      window.scrollTo(0, y);
+      if (Math.abs(window.scrollY - y) > 2 && performance.now() < until) { requestAnimationFrame(step); return; }
+    }
+    kinds.forEach((k) => window.removeEventListener(k, stop));
+  };
+  step(); requestAnimationFrame(step);
+}
+let entering = null;
+
 async function route() {
   if (!state.ready) return;
+  const mine = ++routeNo;
   restoreNav();
+  if (swipedBack() && !goingBack) {
+    goingBack = true;
+    if (pagesBefore[pagesBefore.length - 1] === (location.hash || '#/family')) pagesBefore.pop();
+  }
   const leaving = hereHash, back = goingBack;
   goingBack = false;
   hereHash = location.hash || '#/family';
@@ -249,6 +281,7 @@ async function route() {
   const [name = 'family', ...args] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   const key = VIEWS[name] ? name : 'family';
   const mod = await VIEWS[key]();
+  if (mine !== routeNo || !state.ready) return; // tapped somewhere else meanwhile
   if (view?.destroy) view.destroy();
   document.querySelectorAll('.sheet-wrap').forEach((s) => s.remove());
   closeMenu();
@@ -259,8 +292,12 @@ async function route() {
   const tabKey = { chat: 'chats', book: 'journal', manage: 'me', admin: 'me' }[key] || key;
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tabKey));
   document.body.dataset.view = key;
+  // The new screen rises in once; later updates to it just appear.
+  clearTimeout(entering);
+  main.classList.add('entering');
+  entering = setTimeout(() => main.classList.remove('entering'), 280);
   view = mod.mount(main, app, key, args) || null;
-  if (back && scrollAt[hereHash]) { const y = scrollAt[hereHash]; requestAnimationFrame(() => window.scrollTo(0, y)); }
+  if (back && scrollAt[hereHash]) scrollBack(scrollAt[hereHash], mine);
   updateBadges();
 }
 
@@ -477,10 +514,18 @@ function startCircle(cid, haveSnap, ready) {
     countOpen();
     pushState(state.uid).then(() => app.emit()).catch(() => {});
     keepPushFresh(state.uid);
+    // Get the other screens' code ready, so the first tap on each is instant.
+    setTimeout(async () => { for (const k of ['chats', 'album', 'calendar', 'me', 'journal', 'manage']) await VIEWS[k]().catch(() => {}); }, 1200);
     // Owners: quietly fix dates saved as plain events that are really birthdays (once the dates have loaded).
     setTimeout(() => { if (state.cid === cid) import('./birthdays.js').then((b) => b.fixBirthdays(app)).catch(() => {}); }, 4000);
   };
-  const changed = () => { app.emit(); updateBadges(); maybeReady(); };
+  // Several things often arrive together: redraw once for all of them.
+  let soon = 0;
+  const changed = () => {
+    maybeReady();
+    if (soon) return;
+    soon = setTimeout(() => { soon = 0; if (state.cid === cid) { app.emit(); updateBadges(); } }, 40);
+  };
 
   subs.push(S.watchDoc(`circles/${cid}`, (c) => { state.circle = c; applyTheme(c?.theme); first.circle = true; changed(); }));
   subs.push(S.watchColl(`circles/${cid}/members`, {}, (rows) => {
@@ -664,10 +709,12 @@ async function renderOnboarding(msg = '', opts = {}) {
 // A newer version of the app was just saved on this phone. Switch to it now if the app only just opened and
 // nothing is being typed or chosen; otherwise the next time the app comes back to the screen.
 const openedAppAt = Date.now();
+let usedApp = false;
+['pointerdown', 'keydown'].forEach((k) => window.addEventListener(k, () => { usedApp = true; }, { capture: true, once: true, passive: true }));
 function useUpdate() {
   const busy = () => document.querySelector('.sheet-wrap') || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)
     || [...document.querySelectorAll('textarea, input[type=text]')].some((x) => x.value);
-  if (Date.now() - openedAppAt < 8000 && !busy()) { location.reload(); return; }
+  if (Date.now() - openedAppAt < 8000 && !usedApp && !busy()) { location.reload(); return; }
   const later = () => { if (document.visibilityState === 'visible' && !busy()) location.reload(); };
   document.addEventListener('visibilitychange', later);
 }
