@@ -89,9 +89,9 @@ function grid(root, app) {
     const html = `
       <header class="top"><div><div class="eyebrow">${esc(st.circle?.name || '')}</div><h1 class="display">Family Album</h1></div>
       </header>
-      <section class="block row-btns album-new">
-        <button class="btn grow" data-act="share">${icon('plus', 16)} Create album</button>
-        <button class="btn ghost grow" data-act="share-videos">${icon('video', 18)} Add video</button>
+      <section class="block act-row">
+        <button class="btn" data-act="share">${icon('plus', 20)}<span>Create album</span></button>
+        <button class="btn ghost" data-act="share-videos">${icon('video', 20)}<span>Add video</span></button>
       </section>
       ${storageBar(app)}
       ${posts.length || !loaded ? '' : '<p class="hint pad-x">Photos and videos shared here go to the whole family. Originals are kept at full quality.</p>'}
@@ -285,8 +285,12 @@ function post(root, app, id) {
         <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${esc(app.member(p.by)?.name || '')} · ${dayText(p)} · ${items.length} item${items.length === 1 ? '' : 's'}</div>${copies().length ? `<div class="muted small">Also in ${esc(nameList(copies()))}</div>` : ''}</div>
         ${can ? `<button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit')}</button>` : ''}</header>
       ${p.caption ? `<p class="pad-x">${esc(p.caption)}</p>` : ''}
-      <section class="block row-btns album-new"><button class="btn grow" data-act="add">${icon('plus', 16)} Add photos</button><button class="btn ghost grow" data-act="add-videos">${icon('video', 18)} Add video</button>${can && items.length > 1 ? `<button class="btn ghost" data-act="arrange" aria-label="Arrange photos">${icon('grid', 18)} Arrange</button>` : ''}</section>
-      ${p.by === st.me && !p.yearVideo && circles.some((c) => !c.doc) ? `<section class="block row-btns album-new"><button class="btn ghost grow" data-act="circle">${icon('family', 18)} Add to another circle</button></section>` : ''}
+      ${(() => { // the album's buttons: all the same size, side by side; with three or more they stack icon over word on a phone
+        const acts = [['add', 'plus', 'Add photos', ''], ['add-videos', 'video', 'Add video', 'ghost'],
+          ...(can && items.length > 1 ? [['arrange', 'grid', 'Arrange', 'ghost']] : []),
+          ...(p.by === st.me && !p.yearVideo && circles.some((c) => !c.doc) ? [['circle', 'family', 'Other circle', 'ghost', 'Add to another circle']] : [])];
+        return `<section class="block act-row${acts.length > 2 ? ' many' : ''}">${acts.map(([k, ic, label, cls, full]) => `<button class="btn ${cls}" data-act="${k}"${full ? ` aria-label="${full}"` : ''}>${icon(ic, 20)}<span>${label}</span></button>`).join('')}</section>`;
+      })()}
       <section class="block photo-wall">
         ${items.map((m, i) => `<button class="wall-item" data-open="${i}" aria-label="Open ${mediaKind(m) === 'video' ? 'video' : 'photo'} ${i + 1} of ${items.length}">${tile(m, 'wall-img')}</button>`).join('') || '<p class="hint">Photos are on their way. They show up here as each one finishes uploading.</p>'}
       </section>`;

@@ -975,6 +975,16 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .more-settings > section { margin-top: 18px; }
 .album-new { padding-top: 0; }
 .album-new .btn { min-height: 46px; }
+/* A row of equal buttons (album): same height and corners whether filled or not; words never wrap. */
+.act-row { padding-top: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-2); }
+.act-row .btn { min-height: 50px; border-radius: var(--radius-md); padding: 0 var(--space-3); gap: 6px; white-space: nowrap; min-width: 0; }
+.act-row .btn span { overflow: hidden; text-overflow: ellipsis; }
+.act-row .btn .ic { flex: none; }
+/* Three or more on a phone: icon above a short word, like the photo buttons in Create album. */
+@media (max-width: 599px) {
+  .act-row.many .btn { flex-direction: column; gap: 3px; min-height: 60px; padding: 6px 4px; font-size: var(--text-footnote); font-weight: var(--weight-semibold); }
+  .act-row.many .btn span { max-width: 100%; }
+}
 .checks.one { grid-template-columns: 1fr; }
 .checks.one .check { min-height: var(--hit); }
 .checks.one small { color: var(--label-secondary); font-size: var(--text-footnote); }
