@@ -7,7 +7,7 @@ import * as S from './store.js';
 import { today, diffDays, addDays, nextOccurrence } from './dates.js';
 import { checkin } from './hub.js';
 
-const OVER = -8, SHELF = 560; // OVER: how far neighboring bubbles overlap (negative: a small gap between them)
+const OVER = 12, SHELF = 560; // OVER: how far bubbles in the same family branch overlap in the automatic layout
 const views = new Map(); // remembered zoom and position, per circle
 let arr = null; // arranging by hand: { cid, draft } (draft: unsaved positions, kept if the page redraws meanwhile)
 
@@ -18,10 +18,7 @@ function spec(n) {
   const cols = n === 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
   const a = n === 1 ? 96 : n === 2 ? 78 : n <= 4 ? 68 : n <= 6 ? 60 : n <= 9 ? 52 : 46;
   const rows = Math.ceil(n / cols), gw = cols * (a + 6), gh = rows * (a + 22) + (n > 1 ? 20 : 0);
-  // Photos are drawn bigger than the room planned for them (p), so they seem to lift off the bubble. The bubble's
-  // own size stays the same, so circles arranged by hand keep fitting together.
-  const p = Math.round(a * (n === 1 ? 1.22 : n === 2 ? 1.2 : 1.14));
-  return { a, p, cols, d: Math.round(Math.max(130, Math.hypot(gw, gh) * 0.92 + 12)) };
+  return { a, cols, d: Math.round(Math.max(130, Math.hypot(gw, gh) * 0.92 + 12)) };
 }
 
 // Today's reason to celebrate each household: { hid: { kind, text } }.
@@ -175,11 +172,11 @@ function layout(app, draft = null) {
 
   // Trees (households with others under them) first, then everyone not placed yet, packed in rows.
   const trees = roots.filter((r) => r.kids.length), loose = roots.filter((r) => !r.kids.length);
-  let top = 74, W = 0; const blocks = [];
+  let top = 62, W = 0; const blocks = [];
   trees.forEach((r) => { placed = []; const g = growTree(r); blocks.push({ g, b: box(g) }); });
   if (loose.length) {
     let x = 0, row = [], rows2 = [];
-    loose.forEach((n) => { if (row.length && x + n.d > SHELF) { rows2.push(row); row = []; x = 0; } n.x = x + n.r; n.cy = n.r; x += n.d - OVER; row.push(n); });
+    loose.forEach((n) => { if (row.length && x + n.d > SHELF) { rows2.push(row); row = []; x = 0; } n.x = x + n.r; n.cy = n.r; x += n.d + 8; row.push(n); });
     if (row.length) rows2.push(row);
     let y = 0; const g = [];
     rows2.forEach((rw) => { const h = Math.max(...rw.map((n) => n.d)); rw.forEach((n) => { n.cy += y + (h - n.d) / 2; g.push(n); }); y += h + 10; });
@@ -204,8 +201,8 @@ function layout(app, draft = null) {
       // fit the map around wherever the bubbles now are
       const x0 = Math.min(...all.map((n) => n.x - n.r)), y0 = Math.min(...all.map((n) => n.y));
       const x1 = Math.max(...all.map((n) => n.x + n.r)), y1 = Math.max(...all.map((n) => n.y + n.d));
-      all.forEach((n) => { n.x += 16 - x0; n.y += 74 - y0; });
-      W = x1 - x0 + 32; H = Math.max(160, y1 - y0 + 74 + 16);
+      all.forEach((n) => { n.x += 16 - x0; n.y += 62 - y0; });
+      W = x1 - x0 + 32; H = Math.max(160, y1 - y0 + 62 + 16);
     }
   }
   return { nodes: all, W, H };
@@ -223,7 +220,7 @@ function bubbleHTML(app, n, cel) {
       ${c ? '<span class="bub-halo" aria-hidden="true"></span>' : ''}
       <span class="bub-fill" aria-hidden="true"></span>
       ${c ? `<span class="bub-sparks" aria-hidden="true">${sparks.map((e, j) => `<i style="--j:${j}">${e}</i>`).join('')}</span>` : ''}
-      <span class="bub-people ${people.length === 1 ? 'one' : ''}" style="--a:${n.p}px;width:${n.cols * (n.p + 4)}px">
+      <span class="bub-people" style="--a:${n.a}px;width:${n.cols * (n.a + 6)}px">
         ${people.length > 1 ? `<span class="bub-hh">${mine ? 'You · ' : ''}${names(h.name)}</span>` : ''}
         ${people.map((m) => `<span class="bub-p">${face(m, 'bub-face')}<span class="bub-name">${esc(m.name)}</span></span>`).join('') || `<span class="bub-hh">${names(h.name)}</span><span class="bub-empty">No one yet</span>`}
       </span>
@@ -243,7 +240,7 @@ export function mapHTML(anyDue = false) {
       </div>
     </div>
     <div class="fam-arrange" hidden>
-      <span>Drag the circles to fit them together.</span>
+      <span>Drag the circles to bunch families together. They can overlap a little.</span>
       <div><button type="button" data-arr="reset">Reset</button><button type="button" data-arr="cancel">Cancel</button><button type="button" data-arr="save" class="on">Save</button></div>
     </div>
     <p class="hint center">Tap a circle to message them. Pinch to zoom.${anyDue ? ` <span class="due-key">${icon('bell', 13)} means it's time to check in.</span>` : ''}</p>`;
@@ -308,7 +305,7 @@ export function drawMap(app, root) {
   viewEl.dataset.wired = '1';
 
   // ───────── arranging by hand (circle owners) ─────────
-  const ARR_GAP = 4;
+  const ARR_OVER = 26; // how far circles may overlap: enough to bunch a family together, without covering faces or names
   const centerOf = (n) => [n.x, n.y + n.r];
   const draftNow = () => { // every bubble's center, measured from the center household's center
     const ns = viewEl._fam.nodes, ref = ns.find((n) => n.isHead) || ns[0], [rx, ry] = centerOf(ref), d = {};
@@ -316,12 +313,12 @@ export function drawMap(app, root) {
     return d;
   };
   const place = (n, el) => { el.style.left = Math.round(n.x - n.d / 2) + 'px'; el.style.top = Math.round(n.y) + 'px'; };
-  // A bubble dropped on top of others moves to the nearest open spot to where it was let go.
+  // Bubbles may overlap a little. One dropped too far over another moves to the nearest open spot to where it was let go.
   const unoverlap = (n) => {
     const others = viewEl._fam.nodes.filter((o) => o !== n), [x0, y0] = centerOf(n);
     const { W, H } = viewEl._fam;
     const inside = (x, y) => x - n.r >= 4 && x + n.r <= W - 4 && y - n.r >= 4 && y + n.r <= H - 4;
-    const free = (x, y) => others.every((o) => { const [bx, by] = centerOf(o); return Math.hypot(x - bx, y - by) >= n.r + o.r + ARR_GAP - 0.5; });
+    const free = (x, y) => others.every((o) => { const [bx, by] = centerOf(o); return Math.hypot(x - bx, y - by) >= n.r + o.r - ARR_OVER - 0.5; });
     // First an open spot inside the map; if the map is full, the nearest open spot anywhere (the map grows to fit).
     for (const keepIn of [true, false]) {
       for (let R = 0; R < 2000; R += 4) {
