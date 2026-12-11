@@ -959,6 +959,9 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .more-settings > section { margin-top: 18px; }
 .album-new { padding-top: 0; }
 .album-new .btn { min-height: 46px; }
+.checks.one { grid-template-columns: 1fr; }
+.checks.one .check { min-height: var(--hit); }
+.checks.one small { color: var(--label-secondary); font-size: var(--text-footnote); }
 .pick-btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); }
 .pick-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 76px; border: 1.5px dashed var(--separator); border-radius: var(--radius-md, 12px); background: none; color: var(--tint); font: inherit; cursor: pointer; }
 .pick-btn small { font-size: 13px; font-weight: 600; }

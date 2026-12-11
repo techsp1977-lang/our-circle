@@ -100,7 +100,8 @@ export async function variants(file) {
 // Start uploading right away, three at a time, while you're still adding a title. Each item reports its
 // own progress. Items can be added or removed, or the whole batch cancelled: anything already uploaded is
 // deleted again (you're allowed to delete files you uploaded). onChange() is called whenever anything moves.
-export function startBatch(app, files, onChange) {
+// folder: where the files go, fixed at the start so switching circles part way can't send the rest somewhere else.
+export function startBatch(app, files, onChange, folder = app.path('media')) {
   const uid = app.state.uid;
   const jobs = [];
   let running = 0, cancelled = false, lock = null;
@@ -145,7 +146,7 @@ export function startBatch(app, files, onChange) {
     const f = job.file;
     const id = S.newId();
     const safe = (f.name || 'file').replace(/[^\w.\-]+/g, '_').slice(-80);
-    const base = app.path(`media/${id}_${safe}`);
+    const base = `${folder}/${id}_${safe}`;
     job.tasks = []; job.paths = []; job.progress = 0;
     const up = (path, blob, from, to) => {
       job.paths.push(path);

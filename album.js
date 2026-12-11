@@ -1,7 +1,7 @@
 // Family album: posts of photos and videos shared with everyone. Originals are kept untouched for
 // "Download original"; the album itself shows quick-loading previews.
 import * as S from './store.js';
-import { esc, icon, sheet, toast, fmtSize, confirmBox, safeUrl, mediaKind, why } from './ui.js';
+import { esc, icon, sheet, toast, fmtSize, safeUrl, mediaKind, why } from './ui.js';
 import { shortDate, longDate, toISO, today, parse } from './dates.js';
 
 // When the photos were taken: an album can be dated to the day it happened (a party last summer), not the day it was
@@ -12,6 +12,30 @@ const dayText = (p) => { const d = dayOf(p); return d.slice(0, 4) === today().sl
 import { pickMedia, startBatch, progressCard, MAX_PICK } from './photos.js';
 import { pausedText, planState, fmtGB, PLANS } from './plans.js';
 import { upgradeStorage } from './manage.js';
+
+// ───────── one album in more than one circle ─────────
+// Each circle gets its own album with the same id, pointing at the same photo files (uploaded once, to the circle
+// it was made in). Nobody is told about a circle they aren't in: copies are only looked for in your own circles.
+// "shared" on an album is how many circles it's in, so a photo's files are only deleted once no circle uses them.
+
+// Your circles other than the open one: [{ cid, name, me, paused }].
+async function otherCircles(app) {
+  const { uid, cid: here } = app.state;
+  const u = await S.get(`users/${uid}`).catch(() => null);
+  const rows = await Promise.all([...new Set(u?.circles || [])].filter((c) => c && c !== here).map(async (cid) => {
+    const access = await S.get(`circles/${cid}/access/${uid}`).catch(() => null);
+    const c = access && await S.get(`circles/${cid}`).catch(() => null);
+    return c ? { cid, name: c.name || 'Family', me: access.memberId, admin: access.role === 'admin', paused: !!c.paused } : null;
+  }));
+  return rows.filter(Boolean);
+}
+const albumIn = (c, id) => `circles/${c.cid}/album/${id}`;
+// Each of those circles with its copy of this album in "doc" (null if it isn't there).
+async function withCopies(circles, id) {
+  return Promise.all(circles.map(async (c) => ({ ...c, doc: await S.get(albumIn(c, id)).catch(() => null) })));
+}
+const nameList = (l) => l.map((c) => c.name).join(', ');
+const checksField = (name, label, circles, on) => ({ type: 'checks', name, label, options: circles.map((c) => ({ value: c.cid, label: c.name })), value: on ? circles.map((c) => c.cid) : [] });
 
 export function mount(root, app, key, args) {
   return args[0] ? post(root, app, args[0]) : grid(root, app);
@@ -105,7 +129,7 @@ function grid(root, app) {
 // and one progress bar. Anything picked starts uploading straight away while the title is typed.
 // Resolves with { title, caption } or null.
 const PICKS = [['photos', 'image', 'Photos'], ['camera', 'camera', 'Camera'], ['files', 'file', 'Files'], ['videos', 'video', 'Video']];
-function compose(batch, setListener, { title = '', withTitle = true, heading = '' } = {}) {
+function compose(batch, setListener, { title = '', withTitle = true, heading = '', circles = null } = {}) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'sheet-wrap compose-sheet';
@@ -116,8 +140,17 @@ function compose(batch, setListener, { title = '', withTitle = true, heading = '
       ${withTitle ? `<label class="field" for="ct"><span>Album name</span><input id="ct" required placeholder="Grace's birthday party" value="${esc(title)}"></label>
       <label class="field" for="cd"><span>Date it happened</span><input id="cd" type="date" required value="${today()}" max="${today()}"></label>
       <label class="field" for="cc"><span>Caption (optional)</span><textarea id="cc" rows="2"></textarea></label>` : ''}
+      <div id="cx"></div>
       <div class="sheet-actions"><span></span><button class="btn" type="submit" id="go"></button></div>
     </form>`;
+    // Your other circles (if any) to put it in too. A new album starts with none ticked; photos for an album that's
+    // already in several start with all of them ticked.
+    let also = [];
+    circles?.then((l) => {
+      also = l;
+      if (!l.length) return;
+      wrap.querySelector('#cx').innerHTML = `<fieldset class="checks one"><legend>Also add to</legend>${l.map((c, i) => `<label class="check" for="cx${i}"><input type="checkbox" id="cx${i}" value="${esc(c.cid)}" ${c.paused ? 'disabled' : withTitle ? '' : 'checked'}> <span>${esc(c.name)}${c.paused ? ' (uploads paused)' : ''}</span></label>`).join('')}${withTitle ? '<small>Everyone in the circles you choose will see it.</small>' : ''}</fieldset>`;
+    }).catch(() => {});
     const picks = []; // each pick's jobs, so the last one can be undone
     const count = (l) => {
       const v = l.filter((j) => String(j.file.type).startsWith('video')).length, ph = l.length - v;
@@ -150,75 +183,103 @@ function compose(batch, setListener, { title = '', withTitle = true, heading = '
     wrap.addEventListener('submit', (e) => {
       e.preventDefault();
       if (!batch.live().length) return;
-      finish({ title: wrap.querySelector('#ct')?.value.trim() || title, caption: wrap.querySelector('#cc')?.value.trim() || '', date: wrap.querySelector('#cd')?.value || '' });
+      finish({ title: wrap.querySelector('#ct')?.value.trim() || title, caption: wrap.querySelector('#cc')?.value.trim() || '', date: wrap.querySelector('#cd')?.value || '', also: also.filter((c) => [...wrap.querySelectorAll('#cx input:checked')].some((x) => x.value === c.cid)) });
     });
   });
 }
 
-// Pick, and upload straight away while the person adds a title. Resolves with { title, caption, batch } once they
+// Pick, and upload straight away while the person adds a title. Resolves with { title, caption, also, batch } once they
 // tap Share (or Add), without waiting for the uploads; saveAsTheyFinish() takes it from there.
 async function pickAndUpload(app, opts, kind = 'photos') {
   if (app.state.circle?.paused) { toast(pausedText(app.state.circle, app.isAdmin()), 9000); return null; }
+  const folder = app.path('media');
   const picked = kind ? await pickMedia(kind) : [];
   if (kind && !picked.length) return null;
   const hub = { fn: null };
-  const batch = startBatch(app, picked, () => hub.fn?.());
+  const batch = startBatch(app, picked, () => hub.fn?.(), folder);
   const r = await compose(batch, (fn) => { hub.fn = fn; }, opts);
   if (!r) return null;
   return { ...r, batch, hub };
 }
 // Each photo is added to the album the moment it finishes (so nothing is lost if the phone stops part way), with a
 // progress card until all are done. Added with "add to list", so photos others add at the same time are kept.
-function saveAsTheyFinish(app, { batch, hub }, albumPath) {
+// paths: the album in each circle it's going to, each saved on its own so one that fails doesn't hold up the rest.
+const uploading = new Set(); // { id, to(path) } for each upload still going, so an album shared part way gets the rest too
+function saveAsTheyFinish({ batch, hub }, id, paths) {
   const card = progressCard(() => batch.retry());
-  const pending = [];
-  let queue = Promise.resolve(), warned = false;
-  const flush = () => {
-    queue = queue.then(async () => {
-      if (!pending.length) return;
-      const items = pending.splice(0);
-      try { await S.addToList(albumPath, 'media', items.map((j) => j.rec)); }
-      catch (e) { pending.unshift(...items); if (!warned) { warned = true; toast(why('Some photos uploaded but could not be added to the album yet. They will be added when the connection is back.', e), 9000); } setTimeout(flush, 5000); }
-    });
+  const done = [], writers = new Map();
+  let warned = false;
+  const to = (path) => {
+    if (writers.has(path)) return;
+    const pending = [...done];
+    let queue = Promise.resolve();
+    const flush = () => {
+      queue = queue.then(async () => {
+        if (!pending.length) return;
+        const items = pending.splice(0);
+        try { await S.addToList(path, 'media', items.map((j) => j.rec)); }
+        catch (e) { pending.unshift(...items); if (!warned) { warned = true; toast(why('Some photos uploaded but could not be added to the album yet. They will be added when the connection is back.', e), 9000); } setTimeout(flush, 5000); }
+      });
+    };
+    writers.set(path, (j) => { pending.push(j); flush(); });
+    flush();
   };
-  batch.onDone((j) => { pending.push(j); flush(); });
+  paths.forEach(to);
+  const going = { id, to };
+  uploading.add(going);
+  batch.onDone((j) => { done.push(j); writers.forEach((w) => w(j)); });
   let closing = null;
   hub.fn = () => {
     const p = batch.progress();
     card.set(p);
     clearTimeout(closing);
-    if (p.done >= p.total && !p.failed) closing = setTimeout(() => { card.close(); batch.release(); }, 3500);
+    if (p.done >= p.total && !p.failed) closing = setTimeout(() => { card.close(); batch.release(); uploading.delete(going); }, 3500);
   };
   hub.fn();
 }
 
 async function sharePhotos(app, kind = null) {
-  const r = await pickAndUpload(app, kind === 'videos' ? { heading: 'Add video' } : {}, kind);
+  const { cid, me } = app.state;
+  const r = await pickAndUpload(app, { heading: kind === 'videos' ? 'Add video' : '', circles: otherCircles(app) }, kind);
   if (!r) return;
   try {
     // The album is made right away and opens; photos appear in it as they finish uploading.
     const date = r.date || today();
-    const id = await S.add(app.path('album'), { title: r.title, caption: r.caption, by: app.state.me, at: Date.now(), createdAt: Date.now(), date, media: [] });
+    const id = S.newId(), here = albumIn({ cid }, id), shared = 1 + r.also.length;
+    const rec = (by) => ({ title: r.title, caption: r.caption, by, at: Date.now(), createdAt: Date.now(), date, media: [], ...(shared > 1 ? { shared } : {}) });
+    await S.set(here, rec(me));
     // Saved as "now" first (so the family's "new album" notification goes out), then moved to the day it happened.
-    if (date !== today()) S.update(app.path('album/' + id), { at: atFor(date) }).catch(() => {});
-    saveAsTheyFinish(app, r, app.path('album/' + id));
-    app.go('#/album/' + encodeURIComponent(id));
+    const dated = (path) => { if (date !== today()) S.update(path, { at: atFor(date) }).catch(() => {}); };
+    dated(here);
+    const missed = [], made = [];
+    await Promise.all(r.also.map(async (c) => {
+      try { await S.set(albumIn(c, id), rec(c.me)); dated(albumIn(c, id)); made.push(albumIn(c, id)); } catch (e) { console.warn(e); missed.push(c); }
+    }));
+    saveAsTheyFinish(r, id, [here, ...made]);
+    if (missed.length) toast(`The album could not be added to ${nameList(missed)}. Open it and tap "Add to another circle" to try again.`, 9000);
+    if (app.state.cid === cid) app.go('#/album/' + encodeURIComponent(id));
   } catch (e) { console.error(e); r.batch.cancel(); toast('The album could not be saved. Check your connection and try again.'); }
 }
 
 function post(root, app, id) {
   const st = app.state;
-  let p = null;
+  const here = app.path('album/' + id);
+  let p = null, circles = [], gone = false; // circles: your other circles, each with its copy of this album (or none)
+  const copies = () => circles.filter((c) => c.doc);
+  const mine = () => copies().filter((c) => c.doc.by === c.me || c.admin);
+  const refresh = async () => { const l = await withCopies(await otherCircles(app), id); if (!gone) { circles = l; if (p) render(); } return l; };
+  const picked = (list) => circles.filter((c) => (list || []).includes(c.cid));
   const render = () => {
     if (!p) { root.innerHTML = '<p class="pad muted">Loading…</p>'; return; }
     const can = p.by === st.me || app.isAdmin();
     const items = p.media || [];
     root.innerHTML = `
       <header class="top"><a class="icon-btn" href="#/album" data-back="#/album" aria-label="Back">${icon('back')}</a>
-        <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${esc(app.member(p.by)?.name || '')} · ${dayText(p)} · ${items.length} item${items.length === 1 ? '' : 's'}</div></div>
+        <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${esc(app.member(p.by)?.name || '')} · ${dayText(p)} · ${items.length} item${items.length === 1 ? '' : 's'}</div>${copies().length ? `<div class="muted small">Also in ${esc(nameList(copies()))}</div>` : ''}</div>
         ${can ? `<button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit')}</button>` : ''}</header>
       ${p.caption ? `<p class="pad-x">${esc(p.caption)}</p>` : ''}
       <section class="block row-btns album-new"><button class="btn grow" data-act="add">${icon('plus', 16)} Add photos</button><button class="btn ghost grow" data-act="add-videos">${icon('video', 18)} Add video</button></section>
+      ${p.by === st.me && !p.yearVideo && circles.some((c) => !c.doc) ? `<section class="block row-btns album-new"><button class="btn ghost grow" data-act="circle">${icon('family', 18)} Add to another circle</button></section>` : ''}
       <section class="block photo-wall">
         ${items.map((m, i) => `<button class="wall-item" data-open="${i}" aria-label="Open ${mediaKind(m) === 'video' ? 'video' : 'photo'} ${i + 1} of ${items.length}">${tile(m, 'wall-img')}</button>`).join('') || '<p class="hint">Photos are on their way. They show up here as each one finishes uploading.</p>'}
       </section>`;
@@ -227,7 +288,7 @@ function post(root, app, id) {
     const open = e.target.closest('[data-open]');
     if (open) {
       const can = p.by === st.me || app.isAdmin();
-      return viewer(p.media || [], +open.dataset.open, can ? (m) => removeItem(app, id, m) : null);
+      return viewer(p.media || [], +open.dataset.open, can ? (m) => removeItem(here, p, m, () => refresh().then(() => mine())) : null);
     }
     const b = e.target.closest('[data-act]');
     if (!b) return;
@@ -236,35 +297,79 @@ function post(root, app, id) {
         { name: 'title', label: 'Title', value: p.title, required: true },
         { name: 'caption', label: 'Caption', type: 'textarea', rows: 2, value: p.caption || '' },
         { name: 'date', label: 'Date it happened', type: 'date', value: dayOf(p) },
+        ...(mine().length ? [checksField('also', 'Make the same changes in', mine(), true)] : []),
       ] });
       if (!r) return;
       if (r.__danger) {
-        if (await confirmBox('Delete this album?', 'It will be removed for everyone.', 'Delete')) { await S.del(app.path('album/' + id)); app.go('#/album'); }
+        const l = mine();
+        const x = await sheet({ title: 'Delete this album?', intro: `It will be removed for everyone in ${st.circle?.name || 'this circle'}.${l.length ? ' It stays in your other circles unless you choose them.' : ''}`, submit: 'Delete', fields: l.length ? [checksField('also', 'Also delete it from', l, false)] : [] });
+        if (!x) return;
+        const also = l.filter((c) => (x.also || []).includes(c.cid)), missed = [];
+        await S.del(here);
+        await Promise.all(also.map((c) => S.del(albumIn(c, id)).catch(() => missed.push(c))));
+        if (missed.length) toast(`It could not be deleted from ${nameList(missed)}.`, 9000);
+        app.go('#/album');
         return;
       }
       const d = /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.date <= today() ? r.date : dayOf(p);
-      await S.update(app.path('album/' + id), { title: r.title, caption: r.caption, ...(d !== dayOf(p) ? { date: d, at: atFor(d) } : {}) });
+      const change = { title: r.title, caption: r.caption, ...(d !== dayOf(p) ? { date: d, at: atFor(d) } : {}) }, missed = [];
+      const also = picked(r.also);
+      await S.update(here, change);
+      await Promise.all(also.map((c) => S.update(albumIn(c, id), change).catch(() => missed.push(c))));
+      if (missed.length) toast(`It could not be changed in ${nameList(missed)}.`, 9000);
     }
+    if (b.dataset.act === 'circle') await addToCircle();
     if (b.dataset.act === 'add' || b.dataset.act === 'add-videos') {
-      const r = await pickAndUpload(app, { title: p.title, withTitle: false, heading: 'Add to ' + (p.title || 'album') }, b.dataset.act === 'add-videos' ? 'videos' : 'photos');
+      const r = await pickAndUpload(app, { title: p.title, withTitle: false, heading: 'Add to ' + (p.title || 'album'), circles: refresh().then((l) => l.filter((c) => c.doc)) }, b.dataset.act === 'add-videos' ? 'videos' : 'photos');
       if (!r) return;
-      saveAsTheyFinish(app, r, app.path('album/' + id));
+      saveAsTheyFinish(r, id, [here, ...r.also.map((c) => albumIn(c, id))]);
     }
   };
+  // Put this album in another of your circles as well. No uploading again: it uses the same photos.
+  const addToCircle = async () => {
+    const l = circles.filter((c) => !c.doc), open = l.filter((c) => !c.paused);
+    if (!open.length) return toast(`Uploads are paused in ${nameList(l)}, so albums can't be added there right now.`, 7000);
+    const r = await sheet({ title: 'Add to another circle', submit: 'Add album', intro: 'Everyone in the circles you choose will see this album, including photos other people added to it.',
+      fields: [checksField('to', 'Add it to', open, open.length === 1)] });
+    const chosen = picked(r?.to);
+    if (!chosen.length) return;
+    const missed = [], now = (await S.get(here).catch(() => null)) || p;
+    const shared = 1 + copies().length + chosen.length;
+    // Counted first, so nobody can delete the photo files in between.
+    try { await S.update(here, { shared }); } catch (e) { return toast(why('The album could not be added.', e), 9000); }
+    await Promise.all(copies().filter((c) => c.doc.by === c.me || c.admin).map((c) => S.update(albumIn(c, id), { shared }).catch(() => {})));
+    await Promise.all(chosen.map(async (c) => {
+      try {
+        await S.set(albumIn(c, id), { title: now.title || '', caption: now.caption || '', by: c.me, at: now.at, createdAt: Date.now(), date: dayOf(now), media: now.media || [], shared });
+        uploading.forEach((u) => { if (u.id === id) u.to(albumIn(c, id)); });
+      } catch (e) { console.warn(e); missed.push(c); }
+    }));
+    const ok = chosen.filter((c) => !missed.includes(c));
+    toast([ok.length && `Added to ${nameList(ok)}.`, missed.length && `It could not be added to ${nameList(missed)}. Check your connection and try again.`].filter(Boolean).join(' '), missed.length ? 9000 : 3500);
+    refresh();
+  };
   root.addEventListener('click', onClick);
-  const unsub = S.watchDoc(app.path('album/' + id), (d) => { p = d; render(); });
+  refresh().catch(() => {});
+  const unsub = S.watchDoc(here, (d) => { p = d; render(); });
   render();
-  return { destroy: () => { unsub(); root.removeEventListener('click', onClick); document.querySelector('.viewer')?.remove(); } };
+  return { destroy: () => { gone = true; unsub(); root.removeEventListener('click', onClick); document.querySelector('.viewer')?.remove(); } };
 }
 
 // Take one photo or video out of an album for everyone, then delete its files (the original and the small copies).
 // Files only go if this person is allowed to delete them (they uploaded them, or they're a circle owner).
-async function removeItem(app, id, m) {
+// getMine: your copies of this album in other circles; the files stay as long as any circle still shows them.
+async function removeItem(here, p, m, getMine) {
   const what = mediaKind(m) === 'video' ? 'video' : 'photo';
-  if (!(await confirmBox(`Delete this ${what}?`, `It will be removed from the album for everyone. Download the original first if you want to keep a copy.`, 'Delete'))) return false;
-  try { await S.removeFromList(app.path('album/' + id), 'media', [m]); }
+  const copies = (p.shared > 1 ? await getMine().catch(() => []) : []).map((c) => ({ ...c, item: (c.doc.media || []).find((x) => x.url === m.url) })).filter((c) => c.item);
+  const r = await sheet({ title: `Delete this ${what}?`, intro: 'It will be removed from the album for everyone. Download the original first if you want to keep a copy.', submit: 'Delete', fields: copies.length ? [checksField('also', 'Also delete it from', copies, true)] : [] });
+  if (!r) return false;
+  let removed = 1;
+  const missed = [];
+  try { await S.removeFromList(here, 'media', [m]); }
   catch (e) { toast(why(`The ${what} could not be deleted.`, e), 9000); return false; }
-  [m.url, m.display, m.thumb].filter(Boolean).forEach((u) => S.removeFile(u).catch(() => {}));
+  await Promise.all(copies.filter((c) => (r.also || []).includes(c.cid)).map((c) => S.removeFromList(albumIn(c, p.id), 'media', [c.item]).then(() => { removed++; }, () => missed.push(c))));
+  if (missed.length) { toast(`Deleted here, but not from ${nameList(missed)}. Check your connection and try there.`, 9000); return true; }
+  if (removed >= (p.shared || 1)) [m.url, m.display, m.thumb].filter(Boolean).forEach((u) => S.removeFile(u).catch(() => {}));
   toast(`${what[0].toUpperCase() + what.slice(1)} deleted.`);
   return true;
 }

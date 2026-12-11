@@ -367,6 +367,22 @@ test('app: album: share, others add photos, owner edits and deletes', async () =
   await assertSucceeds(deleteDoc(r));
   await assertSucceeds(updateDoc(doc(as('uA'), `${C}/album/p1`), { title: 'Admin edit', caption: '' }));
 });
+test('app: album: one album in two of my circles, as the right person in each', async () => {
+  const X = 'circles/two';
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, X), { name: 'Other family', createdBy: 'uZ', createdAt: 1 });
+    await setDoc(doc(db, `${X}/access/uC`), { memberId: 'zC', role: 'member' });
+  });
+  const db = as('uC'), rec = (by) => ({ title: 'Trip', caption: '', by, at: 1, createdAt: 1, date: '2026-01-01', media: [], shared: 2 });
+  await assertSucceeds(setDoc(doc(db, `${C}/album/same1`), rec('mC')));
+  await assertFails(setDoc(doc(db, `${X}/album/same1`), rec('mC'))); // that's their id in the other circle
+  await assertSucceeds(setDoc(doc(db, `${X}/album/same1`), rec('zC')));
+  await assertFails(setDoc(doc(as('uB'), `${X}/album/same2`), rec('mB'))); // not in that circle
+  await assertFails(getDoc(doc(as('uB'), `${X}/album/same1`)));
+  await assertSucceeds(updateDoc(doc(db, `${X}/album/same1`), { title: 'Trip!', shared: 3 }));
+  await assertFails(updateDoc(doc(as('uB'), `${C}/album/same1`), { shared: 1 }));
+});
 test('app: journal, goals and personal settings stay private to me', async () => {
   const db = as('uB');
   await assertSucceeds(setDoc(doc(db, 'journals/uB'), { defaultTemplate: 'daily' }, { merge: true }));
