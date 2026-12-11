@@ -275,16 +275,17 @@ function post(root, app, id) {
   const mine = () => copies().filter((c) => c.doc.by === c.me || c.admin);
   const refresh = async () => { const l = await withCopies(await otherCircles(app), id); if (!gone) { const was = JSON.stringify(circles.map((c) => [c.cid, !!c.doc])); circles = l; if (p && was !== JSON.stringify(l.map((c) => [c.cid, !!c.doc]))) render(); } return l; };
   const picked = (list) => circles.filter((c) => (list || []).includes(c.cid));
+  let arr = null; // while arranging: the photos in their new order (not saved yet)
   const render = () => {
     if (!p) { root.innerHTML = '<p class="pad muted">Loading…</p>'; return; }
     const can = p.by === st.me || app.isAdmin();
-    const items = p.media || [];
-    const html = `
+    const items = arr || p.media || [];
+    const html = arr ? arrangeHTML(items) : `
       <header class="top"><a class="icon-btn" href="#/album" data-back="#/album" aria-label="Back">${icon('back')}</a>
         <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${esc(app.member(p.by)?.name || '')} · ${dayText(p)} · ${items.length} item${items.length === 1 ? '' : 's'}</div>${copies().length ? `<div class="muted small">Also in ${esc(nameList(copies()))}</div>` : ''}</div>
         ${can ? `<button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit')}</button>` : ''}</header>
       ${p.caption ? `<p class="pad-x">${esc(p.caption)}</p>` : ''}
-      <section class="block row-btns album-new"><button class="btn grow" data-act="add">${icon('plus', 16)} Add photos</button><button class="btn ghost grow" data-act="add-videos">${icon('video', 18)} Add video</button></section>
+      <section class="block row-btns album-new"><button class="btn grow" data-act="add">${icon('plus', 16)} Add photos</button><button class="btn ghost grow" data-act="add-videos">${icon('video', 18)} Add video</button>${can && items.length > 1 ? `<button class="btn ghost" data-act="arrange" aria-label="Arrange photos">${icon('grid', 18)} Arrange</button>` : ''}</section>
       ${p.by === st.me && !p.yearVideo && circles.some((c) => !c.doc) ? `<section class="block row-btns album-new"><button class="btn ghost grow" data-act="circle">${icon('family', 18)} Add to another circle</button></section>` : ''}
       <section class="block photo-wall">
         ${items.map((m, i) => `<button class="wall-item" data-open="${i}" aria-label="Open ${mediaKind(m) === 'video' ? 'video' : 'photo'} ${i + 1} of ${items.length}">${tile(m, 'wall-img')}</button>`).join('') || '<p class="hint">Photos are on their way. They show up here as each one finishes uploading.</p>'}
@@ -293,7 +294,142 @@ function post(root, app, id) {
     drawn = html;
     root.innerHTML = html;
   };
+  // ───────── arranging: drag photos into a new order (the album's creator and circle owners) ─────────
+  const arrangeHTML = (items) => `
+      <header class="top"><div class="grow"><h1 class="h1">Arrange photos</h1><div class="muted small">${esc(p.title)} · the first one is the album's cover</div></div></header>
+      <p class="hint pad-x arr-hint">${matchMedia('(pointer: coarse)').matches ? 'Touch and hold a photo, then drag it.' : 'Drag a photo to move it.'} Or tap one photo, then tap where it should go.</p>
+      <section class="block photo-wall arranging" aria-label="Photos in order">
+        ${items.map((m, i) => `<button class="wall-item" data-k="${i}" aria-label="${mediaKind(m) === 'video' ? 'Video' : 'Photo'} ${i + 1} of ${items.length}. Tap to pick it up">${tile(m, 'wall-img')}<b class="arr-num" aria-hidden="true">${i + 1}</b></button>`).join('')}
+      </section>
+      <div class="arrange-bar" role="group" aria-label="Arranging">
+        <button type="button" class="btn ghost" data-arr="cancel">Cancel</button>
+        <span class="muted small" id="arr-sum" aria-live="polite"></span>
+        <button type="button" class="btn" data-arr="save">Save order</button>
+      </div>`;
+  const wallEl = () => root.querySelector('.photo-wall.arranging');
+  // The photos in the order they're showing now, and their numbers.
+  const order = () => [...wallEl().children].map((el) => arr[+el.dataset.k]);
+  const renumber = () => {
+    const els = [...wallEl().children];
+    els.forEach((el, i) => { el.querySelector('.arr-num').textContent = i + 1; });
+    const moved = els.some((el, i) => +el.dataset.k !== i);
+    root.querySelector('#arr-sum').textContent = moved ? 'Not saved yet' : '';
+  };
+  // Move a photo to a new spot; the others slide over to make room.
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const moveTo = (el, target) => {
+    const wall = wallEl(), els = [...wall.children], from = els.indexOf(el), to = els.indexOf(target);
+    if (from < 0 || to < 0 || from === to) return;
+    const before = new Map(els.map((x) => [x, x.getBoundingClientRect()]));
+    wall.insertBefore(el, from < to ? target.nextSibling : target);
+    if (!still()) els.forEach((x) => {
+      if (x === drag?.el) return;
+      const a = before.get(x), b = x.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+      if (dx || dy) x.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    });
+    renumber();
+  };
+  let drag = null, picked1 = null, hold = 0, edge = 0;
+  const lift = () => {
+    if (!drag) return;
+    drag.on = true; drag.el.classList.add('lifted');
+    try { navigator.vibrate?.(8); } catch (e) {}
+    if (picked1) { picked1.classList.remove('picked'); picked1 = null; }
+  };
+  const follow = () => {
+    const r = drag.el.getBoundingClientRect(), t = (drag.el.style.translate || '0px 0px').split(' ').map(parseFloat);
+    // where the photo would sit with no offset, so it stays under the finger after the others move
+    const baseX = r.left - (t[0] || 0), baseY = r.top - (t[1] || 0);
+    drag.el.style.translate = `${drag.x - drag.ox - baseX}px ${drag.y - drag.oy - baseY}px`;
+  };
+  const autoscroll = () => {
+    cancelAnimationFrame(edge);
+    if (!drag?.on) return;
+    const v = drag.y < 90 ? -10 : drag.y > innerHeight - 140 ? 10 : 0;
+    if (v) { window.scrollBy(0, v); follow(); spot(); }
+    edge = requestAnimationFrame(autoscroll);
+  };
+  const spot = () => {
+    drag.el.style.pointerEvents = 'none';
+    const under = document.elementFromPoint(drag.x, drag.y)?.closest('.photo-wall.arranging .wall-item');
+    drag.el.style.pointerEvents = '';
+    if (under && under !== drag.el) { moveTo(drag.el, under); follow(); }
+  };
+  const onDown = (e) => {
+    const el = arr && e.target.closest('.photo-wall.arranging .wall-item');
+    if (!el || e.button > 0) return;
+    const r = el.getBoundingClientRect();
+    drag = { el, id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, on: false, touch: e.pointerType !== 'mouse' };
+    if (!drag.touch) { e.preventDefault(); return; } // a mouse drags straight away
+    hold = setTimeout(() => { lift(); try { el.setPointerCapture(drag.id); } catch (er) {} autoscroll(); }, 260);
+  };
+  const onMove = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.x = e.clientX; drag.y = e.clientY;
+    const far = Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 8;
+    if (!drag.on) {
+      if (!far) return;
+      if (drag.touch) { clearTimeout(hold); drag = null; return; } // moved before holding: that's a scroll
+      lift(); try { drag.el.setPointerCapture(drag.id); } catch (er) {} autoscroll();
+    }
+    follow(); spot();
+  };
+  const onUp = (e) => {
+    clearTimeout(hold);
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null; cancelAnimationFrame(edge);
+    if (!d.on) return tapPick(d.el);
+    const r = d.el.getBoundingClientRect();
+    d.el.classList.remove('lifted'); d.el.style.translate = '';
+    const b = d.el.getBoundingClientRect();
+    if (!still()) d.el.animate([{ transform: `translate(${r.left - b.left}px, ${r.top - b.top}px) scale(1.06)` }, { transform: 'none' }], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    d.el.dataset.dragged = '1';
+  };
+  // Tap one photo to pick it up, then tap another to put it in that spot.
+  const tapPick = (el) => {
+    if (!picked1) { picked1 = el; el.classList.add('picked'); el.setAttribute('aria-pressed', 'true'); root.querySelector('#arr-sum').textContent = 'Now tap where it goes'; return; }
+    const a = picked1; picked1 = null; a.classList.remove('picked'); a.removeAttribute('aria-pressed');
+    if (a !== el) moveTo(a, el); else renumber();
+  };
+  // While a photo is lifted, the page doesn't scroll under the finger (only near the top and bottom edges).
+  const noScroll = (e) => { if (drag?.on) e.preventDefault(); };
+  root.addEventListener('pointerdown', onDown);
+  root.addEventListener('pointermove', onMove);
+  root.addEventListener('pointerup', onUp);
+  root.addEventListener('pointercancel', (e) => { if (drag?.on) onUp(e); else { clearTimeout(hold); drag = null; } });
+  root.addEventListener('touchmove', noScroll, { passive: false });
+  root.addEventListener('contextmenu', (e) => { if (arr && e.target.closest('.photo-wall.arranging')) e.preventDefault(); });
+  const stopArranging = () => { arr = null; picked1 = null; drag = null; document.body.classList.remove('arranging-photos'); render(); };
+  // Saved over the latest copy of the album: anything added meanwhile goes at the end, anything taken out stays out.
+  const reorder = (now, want) => {
+    const have = new Map((now || []).map((m) => [m.url, m]));
+    const first = want.map((m) => have.get(m.url)).filter(Boolean), used = new Set(first.map((m) => m.url));
+    return [...first, ...(now || []).filter((m) => !used.has(m.url))];
+  };
+  const saveOrder = async (btn) => {
+    const want = order();
+    btn.disabled = true;
+    try {
+      const fresh = (await S.get(here)) || p;
+      await S.update(here, { media: reorder(fresh.media, want) });
+    } catch (e) { btn.disabled = false; return toast(why("The new order didn't save.", e), 9000); }
+    // The same order in your copies of this album in other circles.
+    const l = mine(), missed = [];
+    await Promise.all(l.map(async (c) => {
+      try { const d = await S.get(albumIn(c, id)); if (d) await S.update(albumIn(c, id), { media: reorder(d.media, want) }); }
+      catch (e) { missed.push(c); }
+    }));
+    stopArranging();
+    toast(missed.length ? `Saved here, but not in ${nameList(missed)}.` : `Saved.${l.length ? ` The order changed in ${nameList(l)} too.` : ''}`, missed.length ? 9000 : 3000);
+  };
+
   const onClick = async (e) => {
+    if (arr) {
+      const a = e.target.closest('[data-arr]');
+      if (a?.dataset.arr === 'cancel') stopArranging();
+      if (a?.dataset.arr === 'save') saveOrder(a);
+      return;
+    }
     const open = e.target.closest('[data-open]');
     if (open) {
       const can = p.by === st.me || app.isAdmin();
@@ -328,6 +464,7 @@ function post(root, app, id) {
       if (missed.length) toast(`It could not be changed in ${nameList(missed)}.`, 9000);
     }
     if (b.dataset.act === 'circle') await addToCircle();
+    if (b.dataset.act === 'arrange') { arr = [...(p.media || [])]; document.body.classList.add('arranging-photos'); render(); window.scrollTo(0, 0); }
     if (b.dataset.act === 'add' || b.dataset.act === 'add-videos') {
       const r = await pickAndUpload(app, { title: p.title, withTitle: false, heading: 'Add to ' + (p.title || 'album'), circles: refresh().then((l) => l.filter((c) => c.doc)) }, b.dataset.act === 'add-videos' ? 'videos' : 'photos');
       if (!r) return;
@@ -359,9 +496,9 @@ function post(root, app, id) {
   };
   root.addEventListener('click', onClick);
   refresh().catch(() => {});
-  const unsub = S.watchDoc(here, (d) => { p = d; render(); });
+  const unsub = S.watchDoc(here, (d) => { p = d; if (!d) arr = null; render(); });
   render();
-  return { destroy: () => { gone = true; unsub(); root.removeEventListener('click', onClick); document.querySelector('.viewer')?.remove(); } };
+  return { destroy: () => { gone = true; unsub(); document.body.classList.remove('arranging-photos'); root.removeEventListener('click', onClick); root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerup', onUp); root.removeEventListener('touchmove', noScroll); document.querySelector('.viewer')?.remove(); } };
 }
 
 // Take one photo or video out of an album for everyone, then delete its files (the original and the small copies).
