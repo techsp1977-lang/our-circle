@@ -124,9 +124,10 @@ export function glassVars(key) {
   const t = theme(key), { h, s } = rgbToHs(t.light.tint);
   const k = Math.min(1.3, Math.max(0.22, s / 50)); // how colorful: Gray stays gray, Navy is the design, bright colors a bit more
   const sat = (x) => Math.min(100, x * k), c = (hh, ss, ll) => hsl(hh, sat(ss), ll).join(' ');
+  const m = (hh, ll) => hsl(hh, Math.min(17, s * 0.6), ll).join(' ');
   const vars = {
-    // The background, middle to edge: only a hint of the color, so the bubbles stand out from it.
-    'sky-1': c(h - 2, 20, 35), 'sky-2': c(h, 21, 28), 'sky-3': c(h + 2, 22, 21), 'sky-4': c(h + 4, 22, 16),
+    // The background, middle to edge: the same slightly muted amount in every color, so the bubbles stand out from it.
+    'sky-1': m(h - 2, 35), 'sky-2': m(h, 28), 'sky-3': m(h + 2, 21), 'sky-4': m(h + 4, 16),
     'glass-mid': c(h - 1, 60, 43), 'glass-deep': c(h + 1, 65, 33), 'glass-edge': c(h - 6, 100, 69), 'glass-rim': c(h - 11, 100, 83), // the glass
     'glass-glow': c(h - 27, 100, 67), // the glow and the center household's ring
     'glass-ink': c(h - 3, 64, 29), // initials on the white circles
