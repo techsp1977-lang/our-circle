@@ -18,7 +18,10 @@ function spec(n) {
   const cols = n === 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
   const a = n === 1 ? 96 : n === 2 ? 78 : n <= 4 ? 68 : n <= 6 ? 60 : n <= 9 ? 52 : 46;
   const rows = Math.ceil(n / cols), gw = cols * (a + 6), gh = rows * (a + 22) + (n > 1 ? 20 : 0);
-  return { a, cols, d: Math.round(Math.max(130, Math.hypot(gw, gh) * 0.92 + 12)) };
+  // Photos are drawn bigger than the room planned for them (p), so they seem to lift off the bubble. The bubble's
+  // own size stays the same, so circles arranged by hand keep fitting together.
+  const p = Math.round(a * (n === 1 ? 1.22 : n === 2 ? 1.2 : 1.14));
+  return { a, p, cols, d: Math.round(Math.max(130, Math.hypot(gw, gh) * 0.92 + 12)) };
 }
 
 // Today's reason to celebrate each household: { hid: { kind, text } }.
@@ -172,7 +175,7 @@ function layout(app, draft = null) {
 
   // Trees (households with others under them) first, then everyone not placed yet, packed in rows.
   const trees = roots.filter((r) => r.kids.length), loose = roots.filter((r) => !r.kids.length);
-  let top = 62, W = 0; const blocks = [];
+  let top = 74, W = 0; const blocks = [];
   trees.forEach((r) => { placed = []; const g = growTree(r); blocks.push({ g, b: box(g) }); });
   if (loose.length) {
     let x = 0, row = [], rows2 = [];
@@ -201,8 +204,8 @@ function layout(app, draft = null) {
       // fit the map around wherever the bubbles now are
       const x0 = Math.min(...all.map((n) => n.x - n.r)), y0 = Math.min(...all.map((n) => n.y));
       const x1 = Math.max(...all.map((n) => n.x + n.r)), y1 = Math.max(...all.map((n) => n.y + n.d));
-      all.forEach((n) => { n.x += 16 - x0; n.y += 62 - y0; });
-      W = x1 - x0 + 32; H = Math.max(160, y1 - y0 + 62 + 16);
+      all.forEach((n) => { n.x += 16 - x0; n.y += 74 - y0; });
+      W = x1 - x0 + 32; H = Math.max(160, y1 - y0 + 74 + 16);
     }
   }
   return { nodes: all, W, H };
@@ -220,7 +223,7 @@ function bubbleHTML(app, n, cel) {
       ${c ? '<span class="bub-halo" aria-hidden="true"></span>' : ''}
       <span class="bub-fill" aria-hidden="true"></span>
       ${c ? `<span class="bub-sparks" aria-hidden="true">${sparks.map((e, j) => `<i style="--j:${j}">${e}</i>`).join('')}</span>` : ''}
-      <span class="bub-people" style="--a:${n.a}px;width:${n.cols * (n.a + 6)}px">
+      <span class="bub-people ${people.length === 1 ? 'one' : ''}" style="--a:${n.p}px;width:${n.cols * (n.p + 4)}px">
         ${people.length > 1 ? `<span class="bub-hh">${mine ? 'You · ' : ''}${names(h.name)}</span>` : ''}
         ${people.map((m) => `<span class="bub-p">${face(m, 'bub-face')}<span class="bub-name">${esc(m.name)}</span></span>`).join('') || `<span class="bub-hh">${names(h.name)}</span><span class="bub-empty">No one yet</span>`}
       </span>
