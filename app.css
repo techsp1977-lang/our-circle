@@ -1067,40 +1067,39 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 }
 :root .fam-view.glass.glass .fam-bub { scale: 1; filter: none; }
 :root .fam-view.glass.glass .fam-bub .bub-fill {
+  --lift: 0 3px 4px rgba(2, 5, 16, 0.35), 0 12px 16px rgba(2, 5, 16, 0.42), 0 30px 38px -4px rgba(2, 5, 16, 0.55);
+  --round: inset 0 0 0 1.5px rgb(var(--glass-rim, 170 205 255) / 0.75), inset 6px 9px 18px rgb(var(--glass-rim, 170 205 255) / 0.38), inset -10px -16px 28px rgba(2, 5, 22, 0.42), inset -3px -5px 9px rgb(var(--glass-cyan) / 0.5);
   opacity: 1; filter: none;
   background:
-    radial-gradient(circle at 24% 17%, rgba(255, 255, 255, 0.95) 0 2.2%, rgba(255, 255, 255, 0) 4.6%),
-    radial-gradient(ellipse 46% 30% at 34% 22%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 70%),
-    radial-gradient(circle at 74% 80%, rgb(var(--glass-cyan) / 0.34), rgb(var(--glass-cyan) / 0) 42%),
-    radial-gradient(circle at 50% 42%, rgb(var(--glass-mid, 44 78 176) / 0.42) 0%, rgb(var(--glass-deep, 30 54 140) / 0.55) 58%, rgb(var(--glass-edge, 98 150 255) / 0.62) 92%, rgb(var(--glass-rim, 170 205 255) / 0.75) 100%);
-  box-shadow: inset 0 0 0 1.5px rgb(var(--glass-rim, 170 205 255) / 0.6), inset 0 0 22px rgb(var(--glass-edge, 98 150 255) / 0.30), inset 0 -10px 26px rgb(var(--glass-cyan) / 0.18),
-    0 12px 28px rgba(2, 6, 25, 0.55);
+    radial-gradient(circle at 23% 18%, rgba(255, 255, 255, 1) 0 2.4%, rgba(255, 255, 255, 0) 5%),
+    radial-gradient(circle at 76% 84%, rgb(var(--glass-cyan) / 0.45), rgb(var(--glass-cyan) / 0) 34%),
+    radial-gradient(circle at 36% 28%, rgb(var(--bub-hi, 92 150 255)) 0%, rgb(var(--bub-mid, 28 84 210)) 36%, rgb(var(--bub-deep, 14 36 124)) 70%, rgb(var(--bub-edge, 50 120 240)) 100%);
+  box-shadow: var(--round), var(--lift);
 }
-/* a thin white arc along the lower left edge, like light caught in the glass */
+/* the shine curving over the top of the bubble, and a lit arc along its lower edge */
 :root .fam-view.glass.glass .fam-bub .bub-fill::before {
-  inset: 5%; background: none; border: 2px solid transparent; border-bottom-color: rgba(255, 255, 255, 0.38); border-left-color: rgba(255, 255, 255, 0.12);
-  transform: rotate(28deg); -webkit-mask: none; mask: none; mix-blend-mode: normal; }
+  inset: 2% 21% 80% 21%; border: 0; border-radius: 50%; background: linear-gradient(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.12) 65%, rgba(255, 255, 255, 0));
+  transform: none; -webkit-mask: none; mask: none; mix-blend-mode: normal; }
 :root .fam-view.glass.glass .fam-bub .bub-fill::after {
-  inset: 5%; background: none; border: 2px solid transparent; border-bottom-color: rgb(var(--glass-cyan) / 0.55);
+  inset: 3.5%; background: none; border: 2.5px solid transparent; border-bottom-color: rgb(var(--glass-rim, 170 205 255) / 0.75);
   transform: rotate(-38deg); -webkit-mask: none; mask: none; mix-blend-mode: normal; }
 /* the center household: forward, with a glowing double ring */
 :root .fam-view.glass.glass .fam-map .fam-bub.head { scale: 1.04; z-index: 4; }
 :root .fam-view.glass.glass .fam-map .fam-bub.head .bub-fill {
-  background:
-    radial-gradient(circle at 24% 17%, rgba(255, 255, 255, 1) 0 2.2%, rgba(255, 255, 255, 0) 4.6%),
-    radial-gradient(ellipse 46% 30% at 34% 22%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 70%),
-    radial-gradient(circle at 50% 50%, rgb(var(--glass-cyan) / 0.10) 0%, rgb(var(--glass-mid, 44 78 176) / 0.6) 60%, rgb(var(--glass-cyan) / 0.75) 100%);
-  box-shadow: inset 0 0 0 2px rgb(var(--glass-cyan) / 0.9), inset 0 0 26px rgb(var(--glass-cyan) / 0.35),
-    0 0 0 6px rgb(var(--sky-3, 12 24 73) / 0.9), 0 0 0 8.5px rgb(var(--glass-cyan) / 0.85), 0 0 26px 8px rgb(var(--glass-cyan) / 0.45), 0 16px 36px rgba(2, 6, 25, 0.6);
+  box-shadow: var(--round), 0 0 0 6px rgb(var(--sky-3, 12 24 73) / 0.9), 0 0 0 8.5px rgb(var(--glass-cyan) / 0.9), 0 0 26px 8px rgb(var(--glass-cyan) / 0.4), 0 34px 44px rgba(2, 5, 16, 0.55);
 }
 /* your own household: a quiet white ring */
-:root .fam-view.glass.glass .fam-bub.mine:not(.head) .bub-fill {
-  box-shadow: inset 0 0 0 1.5px rgb(var(--glass-rim, 170 205 255) / 0.6), inset 0 0 22px rgb(var(--glass-edge, 98 150 255) / 0.30), 0 0 0 3px rgba(255, 255, 255, 0.75), 0 12px 28px rgba(2, 6, 25, 0.55); }
+:root .fam-view.glass.glass .fam-bub.mine:not(.head) .bub-fill { box-shadow: var(--round), 0 0 0 3px rgba(255, 255, 255, 0.8), var(--lift); }
+/* a press pushes the bubble gently back toward the screen */
+:root .fam-view.glass.glass:not(.arranging) .fam-bub { transition: scale .16s ease-out; }
+:root .fam-view.glass.glass:not(.arranging) .fam-map .fam-bub:active { scale: 0.97; }
+@media (prefers-reduced-motion: reduce) { :root .fam-view.glass.glass .fam-map .fam-bub, :root .fam-view.glass.glass:not(.arranging) .fam-map .fam-bub:active { transition: none; scale: 1; } }
 /* words and faces */
-:root .fam-view.glass.glass .bub-hh { color: rgba(255, 255, 255, 0.92); font-size: 12px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 20, 0.6); }
+:root .fam-view.glass.glass .bub-hh { color: rgba(255, 255, 255, 0.92); font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px rgba(0, 0, 20, 0.85), 0 0 7px rgba(0, 0, 20, 0.6); }
 :root .fam-view.glass.glass .fam-bub.head .bub-hh { font-size: 14px; font-weight: 700; color: #fff; }
-:root .fam-view.glass.glass .bub-name { color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 20, 0.7); }
-:root .fam-view.glass.glass .face.bub-face { background: #fff; color: rgb(var(--glass-ink, 26 52 120)); font-weight: 700; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.95), 0 4px 10px rgba(0, 0, 20, 0.45); }
+:root .fam-view.glass.glass .bub-name { color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 1px 2px rgba(0, 0, 20, 0.85), 0 0 6px rgba(0, 0, 20, 0.5); }
+:root .fam-view.glass.glass .bub-name, :root .fam-view.glass.glass .bub-hh { position: relative; z-index: 1; }
+:root .fam-view.glass.glass .face.bub-face { background: #fff; color: rgb(var(--glass-ink, 26 52 120)); font-weight: 700; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.95), 0 3px 4px rgba(2, 5, 16, 0.4), 0 10px 14px rgba(2, 5, 16, 0.5); }
 :root .fam-view.glass.glass .bub-empty { color: rgba(255, 255, 255, 0.6); font-size: 11px; }
 :root .fam-view.glass.glass .bub-due, :root .fam-view.glass.glass .bub-badge { box-shadow: 0 0 0 2.5px rgb(var(--sky-3, 12 24 73)); }
 /* zoom: dark glass buttons, the + in bright cyan */

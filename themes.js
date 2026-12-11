@@ -125,9 +125,16 @@ export function glassVars(key) {
   const k = Math.min(1.3, Math.max(0.22, s / 50)); // how colorful: Gray stays gray, Navy is the design, bright colors a bit more
   const sat = (x) => Math.min(100, x * k), c = (hh, ss, ll) => hsl(hh, sat(ss), ll).join(' ');
   const m = (hh, ll) => hsl(hh, Math.min(17, s * 0.6), ll).join(' ');
+  // The bubbles themselves stay vivid in every color (Gray stays gray).
+  const v = (hh, ss, ll) => hsl(hh, ss * (s < 18 ? k : Math.min(1.1, Math.max(0.9, s / 50))), ll).join(' ');
+  let midL = 45; while (contrast(v(h - 1, 82, midL).split(' ').map(Number), WHITE) < 3.4 && midL > 24) midL--; // white names stay readable
+  const mid = v(h - 1, 82, midL);
   const vars = {
     // The background, middle to edge: the same slightly muted amount in every color, so the bubbles stand out from it.
     'sky-1': m(h - 2, 35), 'sky-2': m(h, 28), 'sky-3': m(h + 2, 21), 'sky-4': m(h + 4, 16),
+    // Each bubble, solid so the background never dulls it: bright where the light hits, rich through the middle, deep
+    // toward the far side, and a lit edge all the way round.
+    'bub-hi': v(h - 5, 92, midL + 17), 'bub-mid': mid, 'bub-deep': v(h + 3, 84, Math.round(midL * 0.6)), 'bub-edge': v(h - 6, 92, midL + 10),
     'glass-mid': c(h - 1, 60, 43), 'glass-deep': c(h + 1, 65, 33), 'glass-edge': c(h - 6, 100, 69), 'glass-rim': c(h - 11, 100, 83), // the glass
     'glass-glow': c(h - 27, 100, 67), // the glow and the center household's ring
     'glass-ink': c(h - 3, 64, 29), // initials on the white circles
