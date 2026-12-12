@@ -1188,3 +1188,4 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .yr .yr-skip { flex: 1 1 100%; display: flex; gap: 8px; order: -1; }
 .yr .yr-skip[hidden], .yr .yr-skip:not(:has(button:not([hidden]))) { display: none; }
 .yr .yr-skip .btn { flex: 1 1 0; max-width: none; }
+.yr-songbtn[hidden] { display: none; }

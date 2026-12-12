@@ -454,3 +454,19 @@ test('delivery: a group message reaches only the group, not even a circle owner 
   eq.equal(await canRead('uA', 'p_mB_mC_mD'), false); // uA is the circle owner
   await assertFails(updateDoc(doc(as('uB'), `${C}/chats/p_mB_mC_mD`), { memberIds: ['mA', 'mB', 'mC', 'mD'] }));
 });
+
+test('app: year video songs: anyone adds one, everyone sees it, only the adder or an organizer removes it', async () => {
+  const song = { title: 'Our song', url: 'https://x/s.mp3', path: 'circles/c1/media/s1_song.mp3', by: 'mB', at: 1, type: 'audio/mpeg', size: 9 };
+  await assertSucceeds(setDoc(doc(as('uB'), `${C}/songs/s1`), song));
+  await assertFails(setDoc(doc(as('uB'), `${C}/songs/s2`), { ...song, by: 'mC' })); // pretending to be someone else
+  await assertFails(setDoc(doc(as('uB'), `${C}/songs/s3`), { ...song, path: 'circles/other/media/x.mp3' })); // a file from another family
+  await assertFails(setDoc(doc(as('uB'), `${C}/songs/s"><b>`), song)); // a bad id
+  await assertFails(setDoc(doc(as('uX'), `${C}/songs/s4`), { ...song, by: 'mX' })); // not in the family
+  eq.equal((await assertSucceeds(getDoc(doc(as('uC'), `${C}/songs/s1`)))).exists(), true);
+  await assertFails(getDoc(doc(as('uX'), `${C}/songs/s1`)));
+  await assertFails(updateDoc(doc(as('uB'), `${C}/songs/s1`), { title: 'x' }));
+  await assertFails(deleteDoc(doc(as('uC'), `${C}/songs/s1`)));
+  await assertSucceeds(deleteDoc(doc(as('uB'), `${C}/songs/s1`)));
+  await assertSucceeds(setDoc(doc(as('uC'), `${C}/songs/s5`), { ...song, by: 'mC' }));
+  await assertSucceeds(deleteDoc(doc(as('uA'), `${C}/songs/s5`))); // an organizer
+});

@@ -190,6 +190,18 @@ service cloud.firestore {
         allow delete: if isMember(cid) && (resource.data.by == me(cid) || isAdmin(cid));
       }
 
+      // Songs for the year-in-review video: anyone in the family can add one (its file is in the family's media),
+      // and everyone in the family can use it. The person who added it, or an organizer, can take it out.
+      match /songs/{sid} {
+        allow read: if isMember(cid);
+        allow create: if isMember(cid) && okId(sid) && request.resource.data.by == me(cid)
+          && request.resource.data.title is string && request.resource.data.title.size() <= 80
+          && request.resource.data.url is string && request.resource.data.path is string
+          && request.resource.data.path.matches('circles/' + cid + '/media/.+');
+        allow update: if false;
+        allow delete: if isMember(cid) && (resource.data.by == me(cid) || isAdmin(cid));
+      }
+
       // Conversations: the whole family, a household, one person, or a custom group.
       match /chats/{chatId} {
         function canSeeChat(data) { return data.kind == 'everyone' || me(cid) in data.memberIds; }

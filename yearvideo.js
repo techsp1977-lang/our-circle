@@ -659,9 +659,21 @@ export function music(ac, out, seconds, style) {
 }
 
 // ───────── the player ─────────
-// ───────── your own song ─────────
-// A song picked from the phone (an MP3 or M4A file, for example from the Files app). It stays on this phone for
-// next time and isn't uploaded anywhere. It plays under the video, repeats if it's shorter, and fades out at the end.
+// ───────── songs ─────────
+// Anyone in the family can add a song (an MP3 or M4A file, for example from the Files app). It's uploaded to the
+// family, so everyone in the circle sees it in the music list for their own videos too. It plays under the video,
+// repeats if it's shorter, and fades out at the end. Each song is downloaded once per phone and kept there.
+// (Older versions kept one song on the phone only: that one still shows, as "on this phone".)
+const SONG_MAX = 40 * 1024 * 1024;
+async function famSongData(sg) {
+  const key = `./__fam/${sg.id}`;
+  try { const r = await (await caches.open(SONG_CACHE)).match(key); if (r) return await r.arrayBuffer(); } catch (e) {}
+  const res = await fetch(sg.url);
+  if (!res.ok) throw new Error('song ' + res.status);
+  const data = await res.arrayBuffer();
+  try { await (await caches.open(SONG_CACHE)).put(key, new Response(data.slice(0), { headers: { 'content-type': sg.type || 'audio/mpeg' } })); } catch (e) {}
+  return data;
+}
 const SONG_CACHE = 'oc-yr-music', SONG_KEY = './__song';
 async function savedSong() {
   try { const r = await (await caches.open(SONG_CACHE)).match(SONG_KEY); return r ? { name: decodeURIComponent(r.headers.get('x-name') || 'Your song'), data: await r.arrayBuffer() } : null; } catch (e) { return null; }
@@ -688,8 +700,11 @@ export async function openYearVideo(app) {
   const saved = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
   const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let length = Number(saved('oc-yr-length', '180')), wide = saved('oc-yr-shape', 'tv') === 'tv', style = saved('oc-yr-music', 'calm');
-  if (style !== 'off' && style !== 'own') style = styleKey(style) || 'piano';
-  let song = null; // { name, data, buf } the song picked from this phone
+  if (style !== 'off' && style !== 'own' && !/^fam:/.test(style)) style = styleKey(style) || 'piano';
+  let song = null; // { name, data, buf } the song kept on this phone (older versions)
+  const fam = new Map(); // the family's songs: id → { id, title, url, path, by, at, type, data, buf }
+  const isSong = () => style === 'own' || /^fam:/.test(style);
+  const cur = () => (style === 'own' ? song : /^fam:/.test(style) ? fam.get(style.slice(4)) || null : null);
   let stopMusic = null;
   if (!LENGTHS.includes(length)) length = 180;
   const seg = (name, opts, on) => `<div class="seg yr-seg" role="radiogroup" aria-label="${name}" data-on="${on}" style="--n:${opts.length}">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${String(v) === String(on)}" data-${name.toLowerCase()}="${v}">${l}</button>`).join('')}</div>`;
@@ -708,7 +723,8 @@ export async function openYearVideo(app) {
       ${seg('Length', LENGTHS.map((v) => [v, `${v / 60} min`]), length)}
       ${seg('Shape', [['tv', 'TV'], ['phone', 'Phone']], wide ? 'tv' : 'phone')}
       <button type="button" class="yr-songbtn" data-mix>${icon('refresh', 15)} <span>Make a new mix</span></button>
-      <label class="yr-songbtn" for="yr-song">♪ <span>Use your own song</span><input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" id="yr-song" class="sr"></label>
+      <label class="yr-songbtn" for="yr-song">♪ <span>Add a song for the family</span><input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" id="yr-song" class="sr"></label>
+      <button type="button" class="yr-songbtn" data-unsong hidden>Remove song</button>
     </div>
     <div class="yr-stage"><canvas aria-label="Year in review video"></canvas><p class="yr-status" aria-live="polite"></p></div>
     <div class="yr-actions">
@@ -795,12 +811,12 @@ export async function openYearVideo(app) {
   const startMusic = (from) => {
     stopMusic?.(); stopMusic = null;
     const rest = Math.max(1, show.total - from);
-    if (style === 'own' && song?.buf) { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); stopMusic = playSong(ac, recording?.audioOut || ac.destination, rest, song.buf, from); }
-    else if (style !== 'off' && style !== 'own') { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); stopMusic = music(ac, recording?.audioOut || ac.destination, rest, style); }
+    if (isSong()) { if (cur()?.buf) { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); stopMusic = playSong(ac, recording?.audioOut || ac.destination, rest, cur().buf, from); } }
+    else if (style !== 'off') { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); stopMusic = music(ac, recording?.audioOut || ac.destination, rest, style); }
   };
   let onEndNow = null, musicStale = false;
   const play = (onEnd, from = 0) => new Promise(async (resolve) => {
-    if (style === 'own') await decodeSong().catch(() => null);
+    if (isSong()) await decodeSong().catch(() => null);
     cancelAnimationFrame(raf);
     onEndNow = onEnd || null; musicStale = false;
     startMusic(from); ac?.resume?.();
@@ -936,38 +952,79 @@ export async function openYearVideo(app) {
   wrap.querySelector('#yr-year').addEventListener('change', (e) => { year = Number(e.target.value); prepare(); });
   // Picking a style plays a few seconds of it, so it can be heard before the video starts.
   const musicSel = wrap.querySelector('#yr-music'), songInput = wrap.querySelector('#yr-song');
+  const songBtn = wrap.querySelector('label.yr-songbtn'), removeBtn = wrap.querySelector('[data-unsong]');
   const fillMusic = () => {
     const opts = [...Object.entries(STYLES).map(([k, v]) => [k, '♪ ' + v.label])];
-    if (song) opts.push(['own', `♪ ${song.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 28)}`]);
+    const songs = [...fam.values()].sort((x, y) => (y.at || 0) - (x.at || 0));
+    songs.forEach((sg) => opts.push([`fam:${sg.id}`, `♪ ${sg.title.slice(0, 32)}${app.member(sg.by)?.name ? ` · ${app.member(sg.by).name.split(' ')[0]}` : ''}`]));
+    if (song) opts.push(['own', `♪ ${song.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 28)} (on this phone)`]);
     opts.push(['off', 'No music']);
-    wrap.querySelector('label.yr-songbtn span').textContent = song ? 'Change your song' : 'Use your own song';
+    if (/^fam:/.test(style) && !fam.has(style.slice(4))) style = 'piano';
     musicSel.innerHTML = opts.map(([k, l]) => `<option value="${k}" ${k === style ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    const sg = cur();
+    removeBtn.hidden = !(/^fam:/.test(style) && sg && (sg.by === st.me || app.isAdmin()));
   };
   const audio = () => { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); return ac; };
-  const decodeSong = async () => { if (song && !song.buf) song.buf = await audio().decodeAudioData(song.data.slice(0)); return song?.buf; };
-  const preview = () => {
+  const decodeSong = async () => {
+    const sg = cur(); if (!sg) return null;
+    if (!sg.data && sg.url) sg.data = await famSongData(sg);
+    if (!sg.buf) sg.buf = await audio().decodeAudioData(sg.data.slice(0));
+    return sg.buf;
+  };
+  const preview = async () => {
     cancelAnimationFrame(raf); stopMusic?.(); stopMusic = null;
     if (playing || paused) { playing = paused = false; buttons(); }
     if (recording || style === 'off') return;
-    stopMusic = style === 'own' ? (song?.buf ? playSong(audio(), ac.destination, 8, song.buf) : null) : music(audio(), ac.destination, 8, style);
+    if (isSong()) {
+      const want = style;
+      try { await decodeSong(); } catch (e) { toast("That song didn't load. Check your connection and try again.", 5000); return; }
+      if (want !== style || playing) return;
+      stopMusic = playSong(audio(), ac.destination, 8, cur().buf);
+    } else stopMusic = music(audio(), ac.destination, 8, style);
   };
   // Picking a style plays a few seconds of it, so it can be heard before the video starts.
   musicSel.addEventListener('change', () => {
-    style = musicSel.value; keep('oc-yr-music', style); setMade(null); preview();
+    style = musicSel.value; keep('oc-yr-music', style); setMade(null); fillMusic(); preview();
   });
   // The song picker opens from a real tap on the button (a label for the file input): iPhones only allow that.
   songInput.addEventListener('click', () => { audio(); songInput.value = ''; });
   songInput.addEventListener('change', async () => {
     const f = songInput.files?.[0]; if (!f) return;
+    if (f.size > SONG_MAX) { toast('That song file is too big. Pick one under 40 MB.', 6000); return; }
+    let data, buf;
+    try { data = await f.arrayBuffer(); buf = await audio().decodeAudioData(data.slice(0)); }
+    catch (e) { toast("That file can't be played here. Try an MP3 or M4A song file.", 6000); return; }
+    const title = f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 60) || 'Song';
+    if (st.circle?.paused) { toast("New uploads are paused for this family right now, so the song can't be shared.", 6000); return; }
+    const label = songBtn.querySelector('span'), was = label.textContent;
+    const id = S.newId(), path = app.path(`media/${id}_${f.name.replace(/[^\w.\-]+/g, '_').slice(-60)}`);
+    let url = null;
     try {
-      const data = await f.arrayBuffer();
-      const buf = await audio().decodeAudioData(data.slice(0));
-      song = { name: f.name, data, buf }; style = 'own'; keep('oc-yr-music', style); fillMusic(); setMade(null); preview();
-      keepSong(f);
-      toast(`${f.name.replace(/\.[a-z0-9]+$/i, '')} will play with the video.`, 3500);
-    } catch (e) { toast("That file can't be played here. Try an MP3 or M4A song file.", 6000); }
+      url = await S.upload(path, f, (p) => { label.textContent = `Sharing… ${Math.round(p * 100)}%`; }, { by: st.uid });
+      const rec = { title, url, path, by: st.me, at: Date.now(), type: f.type || 'audio/mpeg', size: f.size };
+      await S.set(app.path(`songs/${id}`), rec);
+      fam.set(id, { id, ...rec, data, buf });
+      try { await (await caches.open(SONG_CACHE)).put(`./__fam/${id}`, new Response(data.slice(0), { headers: { 'content-type': rec.type } })); } catch (e) {}
+      style = `fam:${id}`; keep('oc-yr-music', style); fillMusic(); setMade(null); preview();
+      toast(`${title} is now in everyone's music list.`, 4000);
+    } catch (e) { console.warn(e); if (url) S.removeFile(path).catch(() => {}); toast("The song didn't upload. Check your connection and try again.", 6000); }
+    label.textContent = was;
+  });
+  // The person who added a song (or an organizer) can take it out of the family's list.
+  removeBtn.addEventListener('click', async () => {
+    const sg = cur(); if (!sg || !confirm(`Remove "${sg.title}" from the family's music?`)) return;
+    try {
+      await S.del(app.path(`songs/${sg.id}`));
+      if (sg.path) S.removeFile(sg.path).catch(() => {});
+      caches.open(SONG_CACHE).then((c) => c.delete(`./__fam/${sg.id}`)).catch(() => {});
+      fam.delete(sg.id); style = 'piano'; keep('oc-yr-music', style); fillMusic(); setMade(null);
+    } catch (e) { toast("That didn't work. Try again.", 4000); }
   });
   fillMusic();
+  S.getColl(app.path('songs')).then((list) => {
+    list.forEach((x) => { if (x.url && !fam.has(x.id)) fam.set(x.id, { ...x, title: String(x.title || 'Song') }); });
+    fillMusic();
+  }).catch(() => {});
   savedSong().then(async (sv) => {
     if (sv) { song = { name: sv.name, data: sv.data, buf: null }; fillMusic(); }
     else if (style === 'own') { style = 'piano'; fillMusic(); }
