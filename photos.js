@@ -2,6 +2,7 @@
 // Originals are uploaded untouched (for "Download original"). For photos, the phone also makes a
 // screen-sized copy and a small preview, so the album loads quickly without downloading every original.
 import * as S from './store.js';
+import { toast } from './ui.js';
 
 export const MAX_PICK = 200;
 const DISPLAY_PX = 1600, THUMB_PX = 480;
@@ -118,6 +119,14 @@ export async function takenAt(blob) {
   } catch (e) { return ''; }
 }
 
+const LIMIT = 2 * 1024 * 1024 * 1024;
+const TYPES = { mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm', '3gp': 'video/3gpp', avi: 'video/x-msvideo', heic: 'image/heic', heif: 'image/heif', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
+function withType(f) {
+  if (f.type) return f;
+  const t = TYPES[String(f.name || '').split('.').pop().toLowerCase()];
+  return t ? new File([f], f.name, { type: t, lastModified: f.lastModified }) : f;
+}
+
 // Start uploading right away, three at a time, while you're still adding a title. Each item reports its
 // own progress. Items can be added or removed, or the whole batch cancelled: anything already uploaded is
 // deleted again (you're allowed to delete files you uploaded). onChange() is called whenever anything moves.
@@ -137,7 +146,12 @@ export function startBatch(app, files, onChange, folder = app.path('media')) {
     } catch (e) { lock = null; }
   };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') awake(); });
-  const add = (more) => {
+  const add = (picked) => {
+    // Storage takes files up to 2 GB: anything bigger is left out with a clear reason (a long 4K video can be
+    // trimmed in Photos first). A file whose kind the device didn't say (some computers, for .mov) gets it from its name.
+    const more = [...picked].filter((f) => f.size < LIMIT).map(withType);
+    const big = picked.length - more.length;
+    if (big) toast(`${big === 1 ? 'One video is' : `${big} files are`} too big to upload (over 2 GB). Trim it in Photos, or pick a shorter one.`, 9000);
     for (const f of more) if (jobs.filter((j) => j.status !== 'removed').length < MAX_PICK) jobs.push({ file: f, status: 'waiting', progress: 0, tasks: [], paths: [], rec: null, prep: null, preview: null });
     prepare(); pump(); changed();
   };

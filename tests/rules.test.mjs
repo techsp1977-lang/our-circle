@@ -470,3 +470,12 @@ test('app: year video songs: anyone adds one, everyone sees it, only the adder o
   await assertSucceeds(setDoc(doc(as('uC'), `${C}/songs/s5`), { ...song, by: 'mC' }));
   await assertSucceeds(deleteDoc(doc(as('uA'), `${C}/songs/s5`))); // an organizer
 });
+
+test('app: videos upload like photos (a member, as themselves; never as someone else or from outside the family)', async () => {
+  const clip = new Uint8Array(3 * 1024 * 1024); // a 3 MB "video"
+  await assertSucceeds(uploadBytes(ref(st('uB'), 'circles/c1/media/v1_IMG_0001.MOV'), clip, { contentType: 'video/quicktime', customMetadata: { by: 'uB' } }));
+  await assertSucceeds(getBytes(ref(st('uC'), 'circles/c1/media/v1_IMG_0001.MOV')));
+  await assertFails(uploadBytes(ref(st('uC'), 'circles/c1/media/v2.mp4'), clip, { contentType: 'video/mp4', customMetadata: { by: 'uB' } }));
+  await assertFails(uploadBytes(ref(st('uX'), 'circles/c1/media/v3.mp4'), clip, { contentType: 'video/mp4', customMetadata: { by: 'uX' } }));
+  await assertSucceeds(deleteObject(ref(st('uB'), 'circles/c1/media/v1_IMG_0001.MOV')));
+});

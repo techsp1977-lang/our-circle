@@ -293,8 +293,8 @@ async function demoImpl() {
     removeFile: async () => {},
     upload: (path, file, onProgress) => new Promise((resolve) => {
       onProgress && onProgress(1);
-      // Small images are kept as data URLs so they survive a reload; bigger files last for this visit.
-      if (file.size < 1.5e6) { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(file); }
+      // Small images are kept as data URLs so they survive a reload; videos and bigger files last for this visit.
+      if (file.size < 1.5e6 && String(file.type).startsWith('image/')) { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(file); }
       else resolve(URL.createObjectURL(file));
     }),
     demo: {
