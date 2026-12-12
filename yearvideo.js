@@ -6,6 +6,7 @@
 import * as S from './store.js';
 import { icon, toast, safeUrl, mediaKind, esc } from './ui.js';
 import { theme } from './themes.js';
+import { takenAt } from './photos.js';
 
 let W = 1920, H = 1080, U = 1, WIDE = true; // the video's shape: wide for a TV (default) or tall for a phone
 // The saved video is 1920×1080 or 1080×1920; full screen uses the screen's own shape (see openYearVideo).
@@ -25,11 +26,19 @@ const join = (a) => a.length <= 1 ? (a[0] || '') : a.length === 2 ? `${a[0]} & $
 async function gather(app, year) {
   const st = app.state;
   const inYear = (d) => String(d || '').startsWith(String(year));
-  const albums = (await S.getColl(app.path('album')).catch(() => []))
-    .filter((p) => new Date(p.at).getFullYear() === year)
-    .map((p) => ({ title: p.title || 'Album', at: p.at, photos: (p.media || []).filter((m) => mediaKind(m) === 'image').map((m) => safeUrl(m.display || m.url)).filter(Boolean) }))
-    .filter((a) => a.photos.length)
-    .sort((a, b) => a.at - b.at);
+  // Every photo goes where it was taken, whichever album it's in: an album shared in January can hold December's
+  // photos. Albums from the year before and after are looked through too. A photo whose file doesn't say when it
+  // was taken goes on its album's date.
+  const near = (await S.getColl(app.path('album')).catch(() => []))
+    .filter((p) => Math.abs(new Date(p.at).getFullYear() - year) <= 1)
+    .map((p) => ({ title: p.title || 'Album', at: p.at, photos: (p.media || []).filter((m) => mediaKind(m) === 'image')
+      .map((m) => ({ url: safeUrl(m.display || m.url), orig: safeUrl(m.url), taken: m.taken || '' })).filter((x) => x.url) }));
+  await readTaken(near.flatMap((a) => a.photos.filter((x) => !x.taken && x.orig)));
+  const albums = near.map((a) => {
+    const photos = a.photos.map((x) => ({ url: x.url, t: x.taken ? new Date(x.taken).getTime() || a.at : a.at }))
+      .filter((x) => new Date(x.t).getFullYear() === year).sort((x, y) => x.t - y.t);
+    return { title: a.title, at: photos[0]?.t || a.at, photos };
+  }).filter((a) => a.photos.length).sort((a, b) => a.at - b.at);
   const days = [];
   const md = (d) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
   const named = (who, ev) => who.length ? join(who.map((m) => m.name)) : String(ev.title || '').replace(/\s*·.*$/, '');
@@ -65,6 +74,36 @@ async function gather(app, year) {
   return { albums, days, people: Object.values(st.members) };
 }
 
+// Photos shared before Our Circle saved when each was taken: read the date from the start of the original file
+// (a few at a time), and remember it on this phone so the next video doesn't read it again.
+const TAKEN = 'oc-taken';
+async function readTaken(list) {
+  if (!list.length) return;
+  let memo = {}; try { memo = JSON.parse(localStorage.getItem(TAKEN) || '{}'); } catch (e) {}
+  const key = (u) => u.replace(/[?&]token=[^&]*/, '');
+  const todo = list.filter((x) => { const k = memo[key(x.orig)]; if (k !== undefined) { x.taken = k; return false; } return true; });
+  const head = async (url) => {
+    const ctl = new AbortController(), stop = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const r = await fetch(url, { signal: ctl.signal, cache: 'force-cache' });
+      if (!r.ok || !r.body) return null;
+      const rd = r.body.getReader(), parts = []; let n = 0;
+      while (n < 256 * 1024) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; }
+      rd.cancel().catch(() => {});
+      return new Blob(parts, { type: 'image/jpeg' });
+    } catch (e) { return null; } finally { clearTimeout(stop); ctl.abort(); }
+  };
+  let i = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (i < todo.length) {
+      const x = todo[i++], b = await head(x.orig);
+      if (!b) continue; // couldn't read it this time (offline): try again next video
+      x.taken = await takenAt(b); memo[key(x.orig)] = x.taken;
+    }
+  }));
+  try { const k = Object.keys(memo); if (k.length > 4000) k.slice(0, k.length - 4000).forEach((x) => delete memo[x]); localStorage.setItem(TAKEN, JSON.stringify(memo)); } catch (e) {}
+}
+
 // An album that goes with a big moment: one whose title names someone in it, or the kind of day ("wedding",
 // "baby"…), shared within about six weeks of the day. Its photos play right after the announcement, and its
 // first photo sits behind the words.
@@ -75,7 +114,7 @@ function albumFor(day, albums, used) {
   let best = null, bestScore = 0;
   for (const a of albums) {
     if (used.has(a)) continue;
-    const t = String(a.title || '').toLowerCase(), days = Math.abs(a.at - when) / 864e5;
+    const t = String(a.title || '').toLowerCase(), days = Math.min(...a.photos.map((p) => Math.abs(p.t - when))) / 864e5;
     const nameHit = firsts.some((n) => new RegExp(`\\b${n.replace(/[^a-z0-9]/g, '')}`).test(t)), kindHit = KIND_WORDS[day.emoji]?.test(t);
     if (!(nameHit || kindHit) || days > 45) continue;
     if (day.emoji === '🎂' && !nameHit) continue; // someone's birthday party only goes with their birthday
@@ -95,15 +134,12 @@ function plan(app, year, data, target, mix = 0) {
   const rand = mix ? rng(mix * 7919) : null;
   const c = app.state.circle || {};
   const photosTotal = data.albums.reduce((a, x) => a + x.photos.length, 0);
-  const months = new Map();
-  const add = (m, item) => { if (!months.has(m)) months.set(m, []); months.get(m).push(item); };
   const used = new Set();
-  const days = data.days.map((d) => { const album = d.big ? albumFor(d, data.albums, used) : null; if (album) used.add(album); return { kind: 'day', ...d, album }; });
-  days.forEach((d) => add(Number(d.date.slice(5, 7)) - 1, d));
-  data.albums.filter((a) => !used.has(a)).forEach((a) => add(new Date(a.at).getMonth(), { kind: 'album', ...a, sortAt: a.at }));
-  months.forEach((list) => list.sort((x, y) => (x.sortAt || new Date(x.date + 'T12:00:00').getTime()) - (y.sortAt || new Date(y.date + 'T12:00:00').getTime())));
-  const dayCount = data.days.length, monthCount = months.size;
+  const days = data.days.map((d) => { const album = d.big ? albumFor(d, data.albums, used) : null; if (album) used.add(album); return { kind: 'day', ...d, album, sortAt: new Date(d.date + 'T12:00:00').getTime() }; });
+  const dayCount = data.days.length;
   const bigCount = data.days.filter((d) => d.big).length, smallCount = dayCount - bigCount;
+  const monthsUsed = new Set([...days.map((d) => new Date(d.sortAt).getMonth()), ...data.albums.flatMap((a) => a.photos.map((p) => new Date(p.t).getMonth()))]);
+  const monthCount = monthsUsed.size;
   // A busy year in a short video: big days and month titles go a little quicker so photos still get room.
   let dayDur = 3.6, bigDur = 5.5, monthDur = 2;
   const ends = 4 + 4 + 5.5;
@@ -113,31 +149,50 @@ function plan(app, year, data, target, mix = 0) {
   const budget = Math.max(0, target - fixed), pace = target >= 300 ? 3.1 : target >= 180 ? 2.8 : 2.4;
   const perPhoto = photosTotal * pace > budget ? pace : Math.min(4.5, Math.max(pace, budget / Math.max(1, photosTotal)));
   const room = Math.max(Math.min(photosTotal, data.albums.length), Math.floor(budget / perPhoto));
-  const photosOf = (a, withTitle) => {
+  // Which photos play: each album gets its share. Standard mix: evenly spread through the album. A new mix: a
+  // different random set. Either way they then play in the order they were taken.
+  const picked = data.albums.flatMap((a) => {
     const share = Math.max(1, Math.round((room * a.photos.length) / Math.max(1, photosTotal)));
-    // Standard mix: evenly spread through the album. A new mix: a different random set, still in the order taken.
     const pick = a.photos.length <= share ? a.photos : rand
       ? a.photos.map((u, i) => [rand(), i]).sort((x, y) => x[0] - y[0]).slice(0, share).sort((x, y) => x[1] - y[1]).map(([, i]) => a.photos[i])
       : Array.from({ length: share }, (_, i) => a.photos[Math.floor((i * a.photos.length) / share)]);
-    return pick.map((url, i) => ({ kind: 'photo', dur: perPhoto, url, title: withTitle && i === 0 ? a.title : '', sub: withTitle && i === 0 ? new Date(a.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : '', n: i }));
+    return pick.map((p) => ({ ...p, album: a }));
+  });
+  // Month by month, everything in the order it happened: the photos from every album by when each was taken, with
+  // the big days (birthdays, anniversaries, weddings, babies…) mixed in on their dates. A big day's own album
+  // plays right after its announcement (its photos from that month).
+  const months = new Map(), add = (m, item) => { if (!months.has(m)) months.set(m, []); months.get(m).push(item); };
+  days.forEach((d) => { const m = new Date(d.sortAt).getMonth(); d.pics = d.album ? picked.filter((p) => p.album === d.album && new Date(p.t).getMonth() === m) : []; add(m, d); });
+  const attached = new Set(days.flatMap((d) => d.pics));
+  picked.filter((p) => !attached.has(p)).forEach((p) => add(new Date(p.t).getMonth(), { kind: 'pic', ...p, sortAt: p.t }));
+  months.forEach((list) => list.sort((x, y) => x.sortAt - y.sortAt || (x.kind === 'pic' ? 1 : -1)));
+  const md = (t) => new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+  const dayKey = (t) => new Date(t).toDateString();
+  // The album's name (and the day) shows when the photos move to a different album or a different day.
+  const photoSlide = (p, prev, quiet) => {
+    const fresh = !prev || prev.album !== p.album || dayKey(prev.t) !== dayKey(p.t);
+    return { kind: 'photo', dur: perPhoto, url: p.url, title: fresh && !quiet ? p.album.title : '', sub: fresh && !quiet ? md(p.t) : '', n: 0 };
   };
   // A photo from that part of the year sits (blurred) behind each title card.
-  const allPhotos = data.albums.flatMap((a) => a.photos), pickBg = (n) => allPhotos.length ? allPhotos[Math.floor((rand ? rand() : (n * 0.618) % 1) * allPhotos.length)] : null;
-  const firstOf = (list) => { for (const it of list) { const p = it.kind === 'album' ? it.photos[0] : it.album?.photos[0]; if (p) return p; } return null; };
+  const allPhotos = data.albums.flatMap((a) => a.photos.map((p) => p.url)), pickBg = (n) => allPhotos.length ? allPhotos[Math.floor((rand ? rand() : (n * 0.618) % 1) * allPhotos.length)] : null;
+  const firstOf = (list) => { for (const it of list) { const p = it.kind === 'pic' ? it.url : it.pics?.[0]?.url; if (p) return p; } return null; };
   const slides = [{ kind: 'intro', dur: 4, name: c.name || 'Our family', year, bgUrl: pickBg(1) }];
   slides.push({ kind: 'stats', dur: 4, stats: [
     [data.albums.length, data.albums.length === 1 ? 'album' : 'albums'], [photosTotal, photosTotal === 1 ? 'photo' : 'photos'],
     [dayCount, dayCount === 1 ? 'big day' : 'big days'], [data.people.length, 'in the family']], bgUrl: pickBg(2) });
   [...months.keys()].sort((a, b) => a - b).forEach((m) => {
     slides.push({ kind: 'month', dur: monthDur, label: MONTHS[m], bgUrl: firstOf(months.get(m)) });
+    let prev = null;
     months.get(m).forEach((it) => {
-      if (it.kind === 'album') { slides.push(...photosOf(it, true)); return; }
+      if (it.kind === 'pic') { slides.push(photoSlide(it, prev)); prev = it; return; }
+      prev = null;
       if (!it.big) { slides.push({ ...it, kind: 'day', dur: dayDur }); return; }
-      // The announcement, with its album's first photo behind the words, then the album (titled quietly, since
-      // the announcement already said what it is).
-      const pics = it.album ? photosOf(it.album, false) : [];
-      slides.push({ ...it, kind: 'big', dur: bigDur, bgUrl: (rand && pics.length ? pics[Math.floor(rand() * pics.length)].url : it.album?.photos[0]) || null });
-      if (pics.length) { pics[0].title = it.album.title; pics[0].sub = ''; slides.push(...pics); }
+      // The announcement, with one of its album's photos behind the words, then that album (titled quietly with
+      // just its name, since the announcement already said what it is).
+      const pics = it.pics;
+      slides.push({ ...it, kind: 'big', dur: bigDur, bgUrl: (pics.length ? pics[rand ? Math.floor(rand() * pics.length) : 0].url : null) });
+      pics.forEach((p, i) => { const sl = photoSlide(p, i ? pics[i - 1] : null, true); if (!i) sl.title = it.album.title; slides.push(sl); });
+      if (pics.length) prev = pics.at(-1);
     });
   });
   slides.push({ kind: 'outro', dur: 5.5, next: year + 1, motto: c.motto || '', people: data.people, bgUrl: pickBg(3) });

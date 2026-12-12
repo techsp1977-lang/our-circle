@@ -201,8 +201,8 @@ const VIEWS = {
   admin: () => import('./admin.js'),
 };
 // The bottom tabs are what the family uses most; the rest live in the ☰ menu (and the computer's sidebar).
-const TABS = [['family', 'Our Family', 'family'], ['chats', 'Chats', 'chat'], ['calendar', 'Calendar', 'cal']];
-const MENU = [['me', 'My page', 'user'], ['journal', 'Journal', 'book'], ['album', 'Album', 'album']];
+const TABS = [['family', 'Our Family', 'family'], ['chats', 'Chats', 'chat'], ['album', 'Album', 'album'], ['calendar', 'Calendar', 'cal']];
+const MENU = [['me', 'My page', 'user'], ['journal', 'Journal', 'book']];
 
 // Where you've been, so a Back arrow returns to the page you came from (scrolled where you left it).
 // The list is saved on this phone too, so Back still works after the phone closed the app in the background
@@ -323,7 +323,7 @@ function shell() {
   document.getElementById('menu-btn').onclick = openMenu;
 }
 
-// The ☰ menu: My page, Journal and Album, plus family settings for organizers.
+// The ☰ menu: My page and Journal, plus family settings for organizers.
 function openMenu() {
   const btn = document.getElementById('menu-btn');
   if (document.querySelector('.menu-wrap')) { closeMenu(); return; }

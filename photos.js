@@ -97,6 +97,27 @@ export async function variants(file) {
   return display && thumb ? { display, thumb, w, h } : null;
 }
 
+// When a photo was taken, read from the camera's notes inside the file (its EXIF "taken" date, which phones and
+// cameras write into JPEG and HEIC photos). Only the start of the file is read. Returns "2026-07-04T15:22:10"
+// (the camera's own local time) or '' when the photo doesn't say (screenshots, some edited or messaged photos).
+// When the file holds more than one date (taken, and later edited), the earliest is the moment it was taken.
+export async function takenAt(blob) {
+  try {
+    if (!blob || (blob.type && !String(blob.type).startsWith('image/'))) return '';
+    const bytes = new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer());
+    let str = ''; for (let i = 0; i < bytes.length; i += 8192) str += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    const now = new Date().getFullYear() + 1;
+    let best = '';
+    for (const m of str.matchAll(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/g)) {
+      const [, y, mo, d, h, mi, se] = m;
+      if (+y < 1900 || +y > now || +mo < 1 || +mo > 12 || +d < 1 || +d > 31 || +h > 23 || +mi > 59 || +se > 59) continue;
+      const iso = `${y}-${mo}-${d}T${h}:${mi}:${se}`;
+      if (!best || iso < best) best = iso;
+    }
+    return best;
+  } catch (e) { return ''; }
+}
+
 // Start uploading right away, three at a time, while you're still adding a title. Each item reports its
 // own progress. Items can be added or removed, or the whole batch cancelled: anything already uploaded is
 // deleted again (you're allowed to delete files you uploaded). onChange() is called whenever anything moves.
@@ -156,6 +177,8 @@ export function startBatch(app, files, onChange, folder = app.path('media')) {
       const v = await prepOf(job);
       if (job.status === 'removed') return;
       const rec = { type: f.type || 'application/octet-stream', name: f.name || safe, size: f.size || 0 };
+      const taken = await takenAt(f);
+      if (taken) rec.taken = taken;
       // The small copies first (seconds), then the full-quality original.
       if (v) {
         const [display, thumb] = await Promise.all([up(`${base}.display.jpg`, v.display, 0, 0.06), up(`${base}.thumb.jpg`, v.thumb, 0.06, 0.08)]);
