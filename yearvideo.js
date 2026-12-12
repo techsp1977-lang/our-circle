@@ -141,61 +141,63 @@ function plan(app, year, data, target, mix = 0) {
   const monthsUsed = new Set([...days.map((d) => new Date(d.sortAt).getMonth()), ...data.albums.flatMap((a) => a.photos.map((p) => new Date(p.t).getMonth()))]);
   const monthCount = monthsUsed.size;
   // A busy year in a short video: big days and month titles go a little quicker so photos still get room.
+  // A busy year in a short video: the title cards go quicker (twice over if needed) so photos still get room.
+  const short = target <= 60, [introDur, statsDur, outroDur] = short ? [3, 3, 4.5] : [4, 4, 5.5], ends = introDur + statsDur + outroDur;
   let dayDur = 3.6, bigDur = 5.5, monthDur = 2;
-  const ends = 4 + 4 + 5.5;
-  if (ends + smallCount * dayDur + bigCount * bigDur + monthCount * monthDur > target * 0.55) { dayDur = 2.8; bigDur = 4.2; monthDur = 1.5; }
+  const cards = () => ends + smallCount * dayDur + bigCount * bigDur + monthCount * monthDur;
+  if (cards() > target * 0.45) { dayDur = 2.8; bigDur = 4.2; monthDur = 1.5; }
+  if (cards() > target * 0.45) { dayDur = 2.2; bigDur = 3.3; monthDur = 1.2; }
   const fixed = ends + smallCount * dayDur + bigCount * bigDur + monthCount * monthDur;
-  // Photos fill the rest. A longer video shows more of each album and lingers a little longer on each photo.
-  const budget = Math.max(0, target - fixed), pace = target >= 300 ? 3.1 : target >= 180 ? 2.8 : 2.4;
-  const perPhoto = photosTotal * pace > budget ? pace : Math.min(4.5, Math.max(pace, budget / Math.max(1, photosTotal)));
-  const room = Math.max(Math.min(photosTotal, data.albums.length), Math.floor(budget / perPhoto));
-  // Which photos play: each album gets its share. Standard mix: evenly spread through the album. A new mix: a
-  // different random set. Either way they then play in the order they were taken.
-  const picked = data.albums.flatMap((a) => {
-    const share = Math.max(1, Math.round((room * a.photos.length) / Math.max(1, photosTotal)));
-    const pick = a.photos.length <= share ? a.photos : rand
-      ? a.photos.map((u, i) => [rand(), i]).sort((x, y) => x[0] - y[0]).slice(0, share).sort((x, y) => x[1] - y[1]).map(([, i]) => a.photos[i])
-      : Array.from({ length: share }, (_, i) => a.photos[Math.floor((i * a.photos.length) / share)]);
-    return pick.map((p) => ({ ...p, album: a }));
-  });
-  // Month by month, everything in the order it happened: the photos from every album by when each was taken, with
-  // the big days (birthdays, anniversaries, weddings, babies…) mixed in on their dates. A big day's own album
-  // plays right after its announcement (its photos from that month).
+  // Photos fill the rest, quickly, like a trailer: about a second and a half each (a little longer in a longer
+  // video), slower only when there aren't enough photos to fill the time.
+  const budget = Math.max(0, target - fixed), pace = target >= 300 ? 1.9 : target >= 180 ? 1.7 : 1.5;
+  const perPhoto = photosTotal * pace > budget ? pace : Math.min(3.2, Math.max(pace, budget / Math.max(1, photosTotal)));
+  const room = Math.max(Math.min(photosTotal, monthCount), Math.floor(budget / perPhoto));
+  // Every month gets the same number of photos (whichever albums they're in), and each big day's own album a
+  // little extra on top. A month with fewer photos than its share shows them all, and the rest goes to the others.
+  const monthOf = (t) => new Date(t).getMonth();
+  const buckets = [];
+  days.forEach((d) => { if (d.album) buckets.push({ day: d, w: 0.6, list: d.album.photos.filter((p) => monthOf(p.t) === monthOf(d.sortAt)) }); });
+  const taken = new Set(buckets.flatMap((x) => x.list));
+  for (let m = 0; m < 12; m++) {
+    const list = data.albums.flatMap((a) => a.photos.filter((p) => monthOf(p.t) === m && !taken.has(p)).map((p) => ({ ...p, album: a }))).sort((x, y) => x.t - y.t);
+    if (list.length) buckets.push({ m, w: 1, list });
+  }
+  buckets.forEach((x) => { x.n = 0; });
+  let left = room, open = buckets.filter((x) => x.list.length);
+  while (left > 0 && open.length) {
+    const wsum = open.reduce((a, x) => a + x.w, 0), before = left;
+    open.forEach((x) => { const give = Math.min(x.list.length - x.n, Math.floor((before * x.w) / wsum)); x.n += give; left -= give; });
+    if (left === before) [...open].sort((x, y) => x.n / x.w - y.n / y.w).slice(0, left).forEach((x) => { x.n++; left--; }); // the last few, one each
+    open = open.filter((x) => x.n < x.list.length);
+  }
+  // Which ones: the standard mix spreads them evenly through the month; a new mix picks a different set. Either
+  // way they play in the order they were taken.
+  const choose = (list, n) => n >= list.length ? list : rand
+    ? list.map((p, i) => [rand(), i]).sort((x, y) => x[0] - y[0]).slice(0, n).sort((x, y) => x[1] - y[1]).map(([, i]) => list[i])
+    : Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / n)]);
+  buckets.forEach((x) => { x.pick = choose(x.list, x.n); if (x.day) x.day.pics = x.pick; });
+  // Month by month, everything in the order it happened: the photos by when each was taken, with the big days
+  // (birthdays, anniversaries, weddings, babies…) mixed in on their dates, a big day's own photos right after it.
+  // No album names on the photos: the month and the big days say what's happening.
   const months = new Map(), add = (m, item) => { if (!months.has(m)) months.set(m, []); months.get(m).push(item); };
-  days.forEach((d) => { const m = new Date(d.sortAt).getMonth(); d.pics = d.album ? picked.filter((p) => p.album === d.album && new Date(p.t).getMonth() === m) : []; add(m, d); });
-  const attached = new Set(days.flatMap((d) => d.pics));
-  picked.filter((p) => !attached.has(p)).forEach((p) => add(new Date(p.t).getMonth(), { kind: 'pic', ...p, sortAt: p.t }));
+  days.forEach((d) => { d.pics = d.pics || []; add(monthOf(d.sortAt), d); });
+  buckets.filter((x) => !x.day).forEach((x) => x.pick.forEach((p) => add(x.m, { kind: 'pic', ...p, sortAt: p.t })));
   months.forEach((list) => list.sort((x, y) => x.sortAt - y.sortAt || (x.kind === 'pic' ? 1 : -1)));
-  const md = (t) => new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-  const dayKey = (t) => new Date(t).toDateString();
-  // The album's name (and the day) shows when the photos move to a different album or a different day.
-  const photoSlide = (p, prev, quiet) => {
-    const fresh = !prev || prev.album !== p.album || dayKey(prev.t) !== dayKey(p.t);
-    return { kind: 'photo', dur: perPhoto, url: p.url, title: fresh && !quiet ? p.album.title : '', sub: fresh && !quiet ? md(p.t) : '', n: 0 };
-  };
-  // A photo from that part of the year sits (blurred) behind each title card.
-  const allPhotos = data.albums.flatMap((a) => a.photos.map((p) => p.url)), pickBg = (n) => allPhotos.length ? allPhotos[Math.floor((rand ? rand() : (n * 0.618) % 1) * allPhotos.length)] : null;
-  const firstOf = (list) => { for (const it of list) { const p = it.kind === 'pic' ? it.url : it.pics?.[0]?.url; if (p) return p; } return null; };
-  const slides = [{ kind: 'intro', dur: 4, name: c.name || 'Our family', year, bgUrl: pickBg(1) }];
-  slides.push({ kind: 'stats', dur: 4, stats: [
+  const photoSlide = (p) => ({ kind: 'photo', dur: perPhoto, url: p.url });
+  const slides = [{ kind: 'intro', dur: introDur, name: c.name || 'Our family', year }];
+  slides.push({ kind: 'stats', dur: statsDur, stats: [
     [data.albums.length, data.albums.length === 1 ? 'album' : 'albums'], [photosTotal, photosTotal === 1 ? 'photo' : 'photos'],
-    [dayCount, dayCount === 1 ? 'big day' : 'big days'], [data.people.length, 'in the family']], bgUrl: pickBg(2) });
+    [dayCount, dayCount === 1 ? 'big day' : 'big days'], [data.people.length, 'in the family']] });
   [...months.keys()].sort((a, b) => a - b).forEach((m) => {
-    slides.push({ kind: 'month', dur: monthDur, label: MONTHS[m], bgUrl: firstOf(months.get(m)) });
-    let prev = null;
+    slides.push({ kind: 'month', dur: monthDur, label: MONTHS[m], year });
     months.get(m).forEach((it) => {
-      if (it.kind === 'pic') { slides.push(photoSlide(it, prev)); prev = it; return; }
-      prev = null;
-      if (!it.big) { slides.push({ ...it, kind: 'day', dur: dayDur }); return; }
-      // The announcement, with one of its album's photos behind the words, then that album (titled quietly with
-      // just its name, since the announcement already said what it is).
-      const pics = it.pics;
-      slides.push({ ...it, kind: 'big', dur: bigDur, bgUrl: (pics.length ? pics[rand ? Math.floor(rand() * pics.length) : 0].url : null) });
-      pics.forEach((p, i) => { const sl = photoSlide(p, i ? pics[i - 1] : null, true); if (!i) sl.title = it.album.title; slides.push(sl); });
-      if (pics.length) prev = pics.at(-1);
+      if (it.kind === 'pic') { slides.push(photoSlide(it)); return; }
+      slides.push({ ...it, kind: it.big ? 'big' : 'day', dur: it.big ? bigDur : dayDur });
+      it.pics.forEach((p) => slides.push(photoSlide(p)));
     });
   });
-  slides.push({ kind: 'outro', dur: 5.5, next: year + 1, motto: c.motto || '', people: data.people, bgUrl: pickBg(3) });
+  slides.push({ kind: 'outro', dur: outroDur, next: year + 1, motto: c.motto || '', people: data.people });
   let t = 0; slides.forEach((s) => { s.start = t; t += s.dur; });
   return { slides, total: t };
 }
@@ -234,27 +236,6 @@ function text(ctx, str, x, y, size, { weight = 700, color = '#fff', align = 'cen
 function cover(ctx, img, zoom, panX, panY) {
   const s = Math.max(W / img.width, H / img.height) * zoom, w = img.width * s, h = img.height * s;
   ctx.drawImage(img, (W - w) / 2 + panX, (H - h) / 2 + panY, w, h);
-}
-// The whole photo, never cropped or zoomed, over a soft blurred copy of itself that fills the rest of the screen.
-// (The blur is the photo drawn tiny and stretched, which works on every phone.)
-const softCache = new WeakMap();
-function soft(img, size = 32) {
-  const key = `${W}x${H}@${size}`, hits = softCache.get(img) || {};
-  if (hits[key]) return hits[key];
-  const c = document.createElement('canvas'); c.width = size; c.height = Math.max(8, Math.round(size * H / W));
-  const x = c.getContext('2d'), s = Math.max(c.width / img.width, c.height / img.height);
-  x.drawImage(img, (c.width - img.width * s) / 2, (c.height - img.height * s) / 2, img.width * s, img.height * s);
-  hits[key] = c; softCache.set(img, hits);
-  return c;
-}
-function wholePhoto(ctx, img) {
-  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(soft(img), -W * 0.05, -H * 0.05, W * 1.1, H * 1.1);
-  ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, 0, W, H);
-  const s = Math.min(W / img.width, H / img.height), w = img.width * s, h = img.height * s;
-  ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 40;
-  ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
-  ctx.restore();
 }
 function faceCircle(ctx, img, name, cx, cy, r, tint) {
   ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
@@ -299,26 +280,21 @@ function finish(ctx, t, still) {
   ctx.translate(-ox, -oy); ctx.fillStyle = ctx.createPattern(grain(), 'repeat'); ctx.fillRect(0, 0, W + 256, H + 256);
   ctx.restore();
 }
-// Behind titles: a photo from that part of the year, blurred and dimmed and slowly drifting, or a deep shade of the
-// circle's color.
-function filmBg(ctx, img, k, tint, gold) {
-  if (img) {
-    const z = 1.14 + 0.06 * k, w = W * z, h = H * z;
-    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(soft(img, 90), (W - w) / 2 - W * 0.02 * k, (H - h) / 2, w, h);
-    ctx.fillStyle = gold ? 'rgba(58,38,4,0.58)' : 'rgba(10,8,6,0.6)'; ctx.fillRect(0, 0, W, H);
-    ctx.restore(); return;
-  }
-  const g = ctx.createLinearGradient(0, 0, W * 0.5, H), c = gold ? [154, 116, 20] : tint;
-  g.addColorStop(0, `rgb(${c.map((v) => Math.round(v * 0.34)).join(',')})`);
-  g.addColorStop(1, `rgb(${c.map((v) => Math.round(v * 0.08)).join(',')})`);
+// Behind titles: near-black with the faintest warmth of the circle's color (gold for a golden anniversary) and a
+// slow soft light drifting across, like a stage before the curtain. Never a blurred photo.
+function filmBg(ctx, k, tint, gold) {
+  const c = gold ? [170, 128, 40] : tint;
+  ctx.fillStyle = '#080706'; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createLinearGradient(0, 0, W * 0.4, H);
+  g.addColorStop(0, `rgba(${c.join(',')},${gold ? 0.2 : 0.1})`); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const x = W * (0.3 + 0.3 * k), r = ctx.createRadialGradient(x, H * 0.3, 0, x, H * 0.3, W * 0.8);
-  r.addColorStop(0, gold ? 'rgba(255,230,160,0.16)' : 'rgba(255,240,220,0.09)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  const x = W * (0.25 + 0.5 * Math.min(1, k)), r = ctx.createRadialGradient(x, H * 0.35, 0, x, H * 0.35, Math.max(W, H) * 0.7);
+  r.addColorStop(0, gold ? 'rgba(255,226,160,0.12)' : 'rgba(255,244,230,0.07)'); r.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
 }
 // A photo with a slow camera move. Photos close to the screen's shape fill it (a little cropped, like film);
-// others are shown whole over a blurred copy of themselves.
+// others are shown whole, framed on a dark matte like a print in a gallery.
+const MATTE = '#0b0a09';
 function moving(ctx, img, k, move) {
   const a = 0.07;
   let z = 1, dx = 0, dy = 0;
@@ -333,26 +309,27 @@ function moving(ctx, img, k, move) {
     const s = Math.max(W / img.width, H / img.height) * z, w = img.width * s, h = img.height * s;
     ctx.drawImage(img, (W - w) / 2 + dx, (H - h) / 2 + dy, w, h);
   } else {
-    const bz = 1.16, bw = W * bz, bh = H * bz;
-    ctx.drawImage(soft(img), (W - bw) / 2 - dx * 0.5, (H - bh) / 2 - dy * 0.5, bw, bh);
-    ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(0, 0, W, H);
-    const s = Math.min(W / img.width, H / img.height) * 0.94 * z, w = img.width * s, h = img.height * s;
-    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 12;
-    ctx.drawImage(img, (W - w) / 2 + dx, (H - h) / 2 + dy, w, h);
+    ctx.fillStyle = MATTE; ctx.fillRect(0, 0, W, H);
+    const zz = 1 + (z - 1) * 0.4, s = Math.min(W / img.width, H / img.height) * 0.9 * zz, w = img.width * s, h = img.height * s;
+    ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 60; ctx.shadowOffsetY = 18;
+    ctx.drawImage(img, (W - w) / 2 + dx * 0.3, (H - h) / 2 + dy * 0.3, w, h);
   }
   ctx.restore();
 }
-// Soft floating lights for the big moments (they hold still when the phone asks for less motion).
-const BOKEH = Array.from({ length: 26 }, (_, i) => ({ x: (i * 0.6180339) % 1, y: (i * 0.4142135) % 1, r: 18 + ((i * 37) % 60), sp: 0.4 + ((i * 0.71) % 1) * 0.6, a: 0.06 + ((i * 0.29) % 1) * 0.12 }));
-function bokeh(ctx, t, still, gold) {
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  const base = ctx.globalAlpha;
-  for (const b of BOKEH) {
-    const y = ((b.y - (still ? 0 : t * 0.025 * b.sp)) % 1 + 1) % 1 * (H + 200) - 100, x = b.x * W + (still ? 0 : Math.sin(t * 0.5 * b.sp + b.x * 6) * 24);
-    ctx.globalAlpha = base * b.a; ctx.fillStyle = gold ? '#FFD98A' : '#FFE9CF';
-    ctx.beginPath(); ctx.arc(x, y, b.r * (WIDE ? 1 : 1.2), 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.restore();
+// Two photos that don't fit the screen's shape on their own (two tall photos on a TV, two wide ones on a phone)
+// share it, side by side or one above the other, with a thin dark line between them, each drifting its own way.
+function diptych(ctx, a, b, k, still) {
+  ctx.fillStyle = MATTE; ctx.fillRect(0, 0, W, H);
+  const g = Math.round(Math.min(W, H) * 0.014);
+  const boxes = WIDE ? [[0, 0, (W - g) / 2, H], [(W + g) / 2, 0, (W - g) / 2, H]] : [[0, 0, W, (H - g) / 2], [0, (H + g) / 2, W, (H - g) / 2]];
+  [a, b].forEach((img, i) => {
+    if (!img) return;
+    const [x, y, w, h] = boxes[i], z = 1.02 + (still ? 0.02 : 0.05 * (i ? 1 - k : k)), s = Math.max(w / img.width, h / img.height) * z;
+    const iw = img.width * s, ih = img.height * s, drift = still ? 0 : (k - 0.5) * (i ? -1 : 1) * (WIDE ? h : w) * 0.02;
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, x + (w - iw) / 2 + (WIDE ? 0 : drift), y + (h - ih) / 2 + (WIDE ? drift : 0), iw, ih);
+    ctx.restore();
+  });
 }
 function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 // The people in a big day, as large photos (up to six) that fill the space they're given, each with their name.
@@ -430,20 +407,12 @@ function drawSlide(ctx, s, t, env) {
   if (s.kind === 'photo') {
     const img = imgs.get(s.url);
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-    if (img) moving(ctx, img, k, s.move);
-    if (s.title) { // a new album: its name in the lower corner, like a film's place card
-      const g = ctx.createLinearGradient(0, H * 0.55, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.7)');
-      ctx.fillStyle = g; ctx.fillRect(0, H * 0.55, W, H * 0.45);
-      const fade = still ? 1 : ease((t - 0.3) / 0.9) * (1 - ease((t - s.dur + 0.6) / 0.6));
-      ctx.save(); ctx.globalAlpha *= fade;
-      const left = WIDE ? W * 0.07 : W / 2, align = WIDE ? 'left' : 'center';
-      titleBlock(ctx, { eyebrow: s.sub, head: s.title }, left, H - (WIDE ? 190 : 300), WIDE ? W * 0.6 : W - 140, align, t - 0.2, still, WIDE ? 0.8 : 0.85);
-      ctx.restore();
-    }
+    if (s.url2) diptych(ctx, img, imgs.get(s.url2), k, still);
+    else if (img) moving(ctx, img, k, s.move);
     return;
   }
   if (s.kind === 'intro') {
-    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint);
+    filmBg(ctx, k, tint);
     const a = still ? 1 : ease((t - 0.3) / 1.4);
     ctx.save(); ctx.globalAlpha *= a;
     const sc = still ? 1 : 1.04 - 0.04 * a;
@@ -456,7 +425,7 @@ function drawSlide(ctx, s, t, env) {
     text(ctx, `OUR ${s.year}`, W / 2, H * (WIDE ? 0.62 : 0.575), WIDE ? 42 : 46, { weight: 600, spacing: '12px', color: 'rgba(255,255,255,0.85)', shadow: false });
     ctx.restore();
   } else if (s.kind === 'stats') {
-    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint);
+    filmBg(ctx, k, tint);
     text(ctx, 'OUR YEAR TOGETHER', W / 2, H * (WIDE ? 0.24 : 0.2), WIDE ? 38 : 42, { weight: 600, spacing: '10px', color: 'rgba(255,255,255,0.82)', shadow: false });
     s.stats.forEach(([n, label], i) => {
       const x = WIDE ? W * (i + 0.5) / 4 : W / 2, y = WIDE ? H * 0.5 : H * 0.34 + i * 300, a = still ? 1 : ease((t - 0.3 - i * 0.3) / 0.9);
@@ -466,30 +435,35 @@ function drawSlide(ctx, s, t, env) {
       ctx.restore();
     });
   } else if (s.kind === 'month') {
-    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint);
-    const a = still ? 1 : ease((t - 0.1) / 0.7);
+    filmBg(ctx, k, tint);
+    // The month in the book face, letter-spacing opening as it appears, with a hairline drawing out beneath it
+    // and the year, small and spaced.
+    const a = still ? 1 : ease((t - 0.1) / 0.7), b = still ? 1 : ease((t - 0.35) / 0.7);
     ctx.save(); ctx.globalAlpha *= a;
-    text(ctx, s.label, W / 2, H / 2, WIDE ? 180 : 160, { font: SERIF, weight: 500, spacing: `${Math.round((still ? 1 : a) * 6)}px` });
+    text(ctx, s.label, W / 2, H * 0.48, WIDE ? 180 : 160, { font: SERIF, weight: 500, spacing: `${Math.round((still ? 1 : a) * 8)}px`, shadow: false });
+    ctx.restore();
+    ctx.save(); ctx.globalAlpha *= b;
+    const lw = W * (WIDE ? 0.08 : 0.16) * b; ctx.fillStyle = 'rgba(255,236,200,0.6)'; ctx.fillRect(W / 2 - lw / 2, H * 0.48 + (WIDE ? 120 : 110), lw, 2);
+    if (s.year) text(ctx, String(s.year), W / 2, H * 0.48 + (WIDE ? 170 : 160), WIDE ? 30 : 34, { weight: 600, spacing: '14px', color: 'rgba(255,255,255,0.6)', shadow: false });
     ctx.restore();
   } else if (s.kind === 'day' || s.kind === 'big') {
     // A day worth remembering: the people in it, big, beside the words. The year's really big moments (a new baby,
-    // a wedding, a milestone) get a photo from their album behind them and soft floating lights.
+    // a wedding, a milestone) are announced on their own card; their photos follow.
     const big = s.kind === 'big';
-    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint, s.gold);
-    if (big) bokeh(ctx, t, still, s.gold);
+    filmBg(ctx, k, tint, s.gold);
     const words = big ? { eyebrow: `${s.emoji}  ${s.big.eyebrow}`, head: s.big.head, sub: s.big.sub || '', date: /^Born /.test(s.big.sub || '') ? '' : longDay(s.date), gold: s.gold }
       : { eyebrow: `${s.emoji}  ${longDay(s.date)}`, head: s.title, gold: false };
     const who = s.who || [];
     if (!who.length) titleBlock(ctx, words, W / 2, H / 2, W - 240, 'center', t, still, big ? 1.15 : 1);
     else if (WIDE) {
-      portraits(ctx, who, imgs, { x: W * 0.05, y: H * 0.09, w: W * 0.5, h: H * 0.82 }, t - (s.trLen || 0) * 0.5, tint, still, s.enter, s.dir);
+      portraits(ctx, who, imgs, { x: W * 0.05, y: H * 0.09, w: W * 0.5, h: H * 0.82 }, t - (s.trLen ?? 0) * 0.5, tint, still, s.enter, s.dir);
       titleBlock(ctx, words, W * 0.6, H / 2, W * 0.35, 'left', t - 0.3, still, big ? 1 : 0.85);
     } else {
-      portraits(ctx, who, imgs, { x: W * 0.06, y: H * 0.07, w: W * 0.88, h: H * 0.5 }, t - (s.trLen || 0) * 0.5, tint, still, s.enter, s.dir);
+      portraits(ctx, who, imgs, { x: W * 0.06, y: H * 0.07, w: W * 0.88, h: H * 0.5 }, t - (s.trLen ?? 0) * 0.5, tint, still, s.enter, s.dir);
       titleBlock(ctx, words, W / 2, H * 0.78, W - 140, 'center', t - 0.3, still, big ? 0.95 : 0.8);
     }
   } else if (s.kind === 'outro') {
-    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint);
+    filmBg(ctx, k, tint);
     const ppl = s.people.slice(0, WIDE ? 36 : 30), n = ppl.length;
     const cols = WIDE ? (n <= 6 ? n : n <= 16 ? Math.ceil(n / 2) : Math.ceil(n / 3)) : (n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5);
     const rows = Math.ceil(n / Math.max(1, cols)), area = WIDE ? H * 0.56 : H * 0.5;
@@ -516,8 +490,10 @@ function drawSlide(ctx, s, t, env) {
 // they move side by side (a push, a rise, a slide-over, a wipe), or the old one zooms out of the way first.
 // Months open from black and the year's big moments through warm light. With Reduce Motion, every cut is a plain
 // fade through black.
-const TR_LEN = { dip: 1, push: 0.85, rise: 0.85, slide: 0.95, zoom: 0.9, leak: 1.1, wipe: 0.9 };
-const PHOTO_TR = ['dip', 'push', 'rise', 'slide', 'zoom', 'leak', 'wipe'];
+// Between photos it's mostly clean cuts on the beat, with a quick push, rise, slide, wipe or zoom now and then.
+const TR_LEN = { dip: 1, push: 0.85, rise: 0.85, slide: 0.95, zoom: 0.9, leak: 1.1, wipe: 0.9, cut: 0 };
+const QUICK = 0.42;
+const PHOTO_TR = ['cut', 'cut', 'push', 'cut', 'rise', 'cut', 'slide', 'cut', 'wipe', 'zoom'];
 const ENTER = ['pop', 'slide', 'drop', 'open'];
 function direct(slides, mix, still) {
   const r = rng((mix + 1) * 104729);
@@ -529,9 +505,11 @@ function direct(slides, mix, still) {
     let tr;
     if (i === 0 || s.kind === 'month' || s.kind === 'outro' || slides[i - 1].kind === 'stats' || slides[i - 1].kind === 'month' || s.kind === 'day') tr = 'dip';
     else if (s.kind === 'big') tr = 'leak';
-    else { do { tr = PHOTO_TR[Math.floor(r() * PHOTO_TR.length)]; } while (tr === last); }
-    if (still) tr = 'dip';
-    s.tr = tr; s.trLen = Math.min(TR_LEN[tr], s.dur * 0.6); last = tr;
+    else if (s.kind === 'photo' && slides[i - 1].kind === 'photo') { do { tr = PHOTO_TR[Math.floor(r() * PHOTO_TR.length)]; } while (tr === last && tr !== 'cut'); }
+    else tr = 'dip';
+    if (still) tr = s.kind === 'photo' && slides[i - 1].kind === 'photo' ? 'cut' : 'dip';
+    const quick = s.kind === 'photo' && slides[i - 1].kind === 'photo';
+    s.tr = tr; s.trLen = tr === 'cut' ? 0 : Math.min(quick ? QUICK : TR_LEN[tr], s.dur * 0.6); last = tr;
   });
 }
 function transition(ctx, prev, cur, p, draw) {
@@ -691,13 +669,13 @@ async function savedSong() {
 async function keepSong(file) {
   try { await (await caches.open(SONG_CACHE)).put(SONG_KEY, new Response(file, { headers: { 'x-name': encodeURIComponent(file.name), 'content-type': file.type || 'audio/mpeg' } })); } catch (e) {}
 }
-export function playSong(ac, out, seconds, buf) {
+export function playSong(ac, out, seconds, buf, from = 0) {
   const start = ac.currentTime + 0.1, end = start + seconds, g = ac.createGain();
   g.connect(out);
   g.gain.setValueAtTime(0.0001, start); g.gain.linearRampToValueAtTime(0.9, start + 1.2);
   g.gain.setValueAtTime(0.9, Math.max(start + 1.3, end - 3)); g.gain.linearRampToValueAtTime(0.0001, end);
   const src = ac.createBufferSource(); src.buffer = buf; src.loop = buf.duration < seconds; src.connect(g);
-  src.start(start); src.stop(end + 0.1);
+  src.start(start, buf.duration ? from % buf.duration : 0); src.stop(end + 0.1);
   return () => { try { g.gain.cancelScheduledValues(ac.currentTime); g.gain.setTargetAtTime(0.0001, ac.currentTime, 0.15); src.stop(ac.currentTime + 0.6); } catch (e) {} };
 }
 
@@ -736,6 +714,7 @@ export async function openYearVideo(app) {
     <div class="yr-actions">
       <button class="btn ghost" data-play>${icon('next', 16)} Play</button>
       <button class="btn ghost" data-over hidden aria-label="Start over">${icon('refresh', 16)}</button>
+      <div class="yr-skip"><button class="btn ghost" data-skip="-1" hidden>${icon('back', 16)} Back a month</button><button class="btn ghost" data-skip="1" hidden>Next month ${icon('next', 16)}</button></div>
       <button class="btn ghost" data-full>${icon('expand', 16)} Full screen</button>
       <button class="btn" data-save>${icon('download', 16)} Save video</button>
     </div>
@@ -779,14 +758,16 @@ export async function openYearVideo(app) {
     let done = 0;
     await Promise.all(urls.map(async (u) => { const img = await loadImg(u, env); if (img) env.imgs.set(u, img); status.textContent = `Getting photos ready… ${++done} of ${urls.length}`; }));
     if (!alive) return;
-    // Skip any photo that couldn't be loaded (deleted, or offline), and carry its album title to the next one.
-    let carry = null;
-    show.slides = show.slides.filter((x) => {
-      if (x.kind !== 'photo') { carry = null; return true; }
-      if (!env.imgs.has(x.url)) { if (x.title) carry = { title: x.title, sub: x.sub }; return false; }
-      if (carry && !x.title) { Object.assign(x, carry); carry = null; }
-      return true;
-    });
+    // Skip any photo that couldn't be loaded (deleted, or offline).
+    show.slides = show.slides.filter((x) => x.kind !== 'photo' || env.imgs.has(x.url));
+    // Two photos in a row that don't fit the screen's shape share it (see diptych).
+    const odd = (u) => { const im = env.imgs.get(u); if (!im) return false; const r = (im.width / im.height) / (W / H); return WIDE ? r < 0.8 : r > 1.25; };
+    show.slides = show.slides.reduce((out, x) => {
+      const p = out[out.length - 1];
+      if (x.kind === 'photo' && p?.kind === 'photo' && !p.url2 && odd(p.url) && odd(x.url)) { p.url2 = x.url; p.dur = x.dur * 1.6; }
+      else out.push(x);
+      return out;
+    }, []);
     direct(show.slides, mix, still);
     let at = 0; show.slides.forEach((x) => { x.start = at; at += x.dur; }); show.total = at;
     const mins = Math.floor(show.total / 60), secs = Math.round(show.total % 60);
@@ -794,6 +775,7 @@ export async function openYearVideo(app) {
     status.textContent = !(data.albums.length || data.days.length) ? `Nothing from ${year} yet. Share albums and add big days, and they'll show up here.`
       : show.total < length - 20 ? `${runs}. That's everything from ${year} so far; add more albums for a longer video.` : runs;
     playBtn.disabled = false; saveBtn.disabled = env.tainted;
+    buttons();
     frame(Math.min(2, show.total - 0.01)); // show the title, not a blank screen, until Play
     if (env.tainted) status.textContent += '. Saving needs a one-time setting (see the Our Circle setup guide).';
   };
@@ -804,18 +786,25 @@ export async function openYearVideo(app) {
     const s = ss[i], local = t - s.start;
     const draw = (x) => { ctx.save(); ctx.globalAlpha = 1; drawSlide(ctx, x, x === s ? local : x.dur + local, env); ctx.restore(); };
     ctx.save(); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-    if (i > 0 && local < (s.trLen || FADE)) transition(ctx, ss[i - 1], s, local / (s.trLen || FADE), draw); else draw(s);
+    if (i > 0 && local < (s.trLen ?? FADE)) transition(ctx, ss[i - 1], s, local / (s.trLen ?? FADE), draw); else draw(s);
     ctx.restore();
     finish(ctx, t, env.still);
   };
-  wrap._peek = { frame: (t) => frame(t), show: () => show }; // for checking frames by hand in the browser console
-  const play = (onEnd) => new Promise(async (resolve) => {
+  wrap._peek = { frame: (t) => frame(t), show: () => show, now: () => nowT }; // for checking frames by hand in the browser console
+  // The music for the rest of the video from a point in it (a skip starts it again from there).
+  const startMusic = (from) => {
+    stopMusic?.(); stopMusic = null;
+    const rest = Math.max(1, show.total - from);
+    if (style === 'own' && song?.buf) { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); stopMusic = playSong(ac, recording?.audioOut || ac.destination, rest, song.buf, from); }
+    else if (style !== 'off' && style !== 'own') { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); stopMusic = music(ac, recording?.audioOut || ac.destination, rest, style); }
+  };
+  let onEndNow = null, musicStale = false;
+  const play = (onEnd, from = 0) => new Promise(async (resolve) => {
     if (style === 'own') await decodeSong().catch(() => null);
     cancelAnimationFrame(raf);
-    stopMusic?.(); stopMusic = null;
-    if (style === 'own' && song?.buf) { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); stopMusic = playSong(ac, recording?.audioOut || ac.destination, show.total, song.buf); }
-    else if (style !== 'off' && style !== 'own') { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); stopMusic = music(ac, recording?.audioOut || ac.destination, show.total, style); }
-    t0 = performance.now(); paused = false; playing = true;
+    onEndNow = onEnd || null; musicStale = false;
+    startMusic(from); ac?.resume?.();
+    t0 = performance.now() - from * 1000; paused = false; playing = true;
     tick = () => {
       if (paused) return;
       const t = (performance.now() - t0) / 1000;
@@ -827,15 +816,31 @@ export async function openYearVideo(app) {
   });
   // Pause stops the picture and the music together (the music clock is paused, so it picks up mid-note).
   const pause = () => { if (!playing || paused || recording) return; paused = true; cancelAnimationFrame(raf); ac?.suspend?.(); buttons(); };
-  const resume = () => { if (!paused) return; paused = false; t0 = performance.now() - nowT * 1000; ac?.resume?.(); buttons(); raf = requestAnimationFrame(tick); };
+  const resume = () => { if (!paused) return; paused = false; t0 = performance.now() - nowT * 1000; if (musicStale) { musicStale = false; startMusic(nowT); } ac?.resume?.(); buttons(); raf = requestAnimationFrame(tick); };
+  // Next month / back a month: jumps to the next month's title (or the ending), or back to the start of this
+  // month (a second tap goes to the month before). Works while playing or paused; not while saving the video.
+  const marks = () => [0, ...show.slides.filter((x) => x.kind === 'month' || x.kind === 'outro').map((x) => x.start)];
+  const seek = (d) => {
+    if (!show || recording || playBtn.disabled) return;
+    const m = marks();
+    const to = d > 0 ? m.find((x) => x > nowT + 0.25) : (m.filter((x) => x < nowT - 1.2).at(-1) ?? 0);
+    if (to === undefined) return;
+    if (!playing && !paused) { play(inFull ? () => flashBar(true) : undefined, to); return; }
+    nowT = to;
+    if (paused) { stopMusic?.(); stopMusic = null; musicStale = true; frame(to); }
+    else { t0 = performance.now() - to * 1000; startMusic(to); }
+    buttons();
+  };
   const togglePlay = () => (paused ? resume() : playing ? pause() : play());
   const buttons = () => {
     playBtn.innerHTML = paused ? `${icon('next', 16)} Resume` : playing ? `${icon('pause', 16)} Pause` : `${icon('next', 16)} ${nowT > 0 ? 'Play again' : 'Play'}`;
     overBtn.hidden = !(playing || paused) || !!recording;
+    wrap.querySelectorAll('[data-skip]').forEach((b) => { b.hidden = !!recording || !show; });
     const fb = bar.querySelector('[data-again]');
     if (fb) fb.innerHTML = paused || !playing ? `${icon('next', 18)} ${paused ? 'Resume' : 'Play again'}` : `${icon('pause', 18)} Pause`;
   };
   playBtn.addEventListener('click', () => { if (recording) return; togglePlay(); });
+  wrap.querySelector('.yr-skip').addEventListener('click', (e) => { const b = e.target.closest('[data-skip]'); if (b) seek(Number(b.dataset.skip)); });
   overBtn.addEventListener('click', () => { if (recording) return; if (paused) ac?.resume?.(); play(); });
   saveBtn.addEventListener('click', async () => {
     if (made) { showReady(); return; } // already made with these settings: no need to record again
@@ -983,7 +988,7 @@ export async function openYearVideo(app) {
   const stage = wrap.querySelector('.yr-stage');
   const bar = document.createElement('div');
   bar.className = 'yr-fullbar';
-  bar.innerHTML = `<button type="button" data-exit aria-label="Back">${icon('back', 18)} Back</button><button type="button" data-turn>${icon('refresh', 18)} <span>Sideways</span></button><button type="button" data-again>${icon('pause', 18)} Pause</button>`;
+  bar.innerHTML = `<button type="button" data-exit aria-label="Back">${icon('back', 18)} Back</button><button type="button" data-turn>${icon('refresh', 18)} <span>Sideways</span></button><button type="button" data-skip="-1" aria-label="Back a month">${icon('back', 18)}</button><button type="button" data-again>${icon('pause', 18)} Pause</button><button type="button" data-skip="1">Next month ${icon('next', 18)}</button>`;
   let inFull = false, hideBar = 0, lockFull = null, sideways = false;
   const fit = () => {
     if (!inFull) { canvas.style.width = canvas.style.height = canvas.style.transform = ''; return; }
@@ -1028,6 +1033,7 @@ export async function openYearVideo(app) {
     e.stopPropagation();
     if (e.target.closest('[data-exit]')) exitFull();
     else if (e.target.closest('[data-turn]')) { sideways = !sideways; fit(); flashBar(); }
+    else if (e.target.closest('[data-skip]')) { seek(Number(e.target.closest('[data-skip]').dataset.skip)); flashBar(paused); }
     else if (e.target.closest('[data-again]')) { if (paused || playing) { togglePlay(); flashBar(paused); } else { flashBar(); play(() => flashBar(true)); } }
   });
   // Full screen: a tap shows the buttons; a tap while they're showing pauses or resumes.

@@ -1184,3 +1184,7 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .send-state { display: block; margin-top: 4px; font-size: var(--text-caption, 12px); opacity: .9; }
 
 .due-key { display: inline-flex; align-items: center; gap: 3px; color: var(--due-bg); }
+/* Year video: skip a month (beside Play / Pause) */
+.yr .yr-skip { flex: 1 1 100%; display: flex; gap: 8px; order: -1; }
+.yr .yr-skip[hidden], .yr .yr-skip:not(:has(button:not([hidden]))) { display: none; }
+.yr .yr-skip .btn { flex: 1 1 0; max-width: none; }
