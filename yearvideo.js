@@ -105,9 +105,9 @@ function plan(app, year, data, target, mix = 0) {
   const dayCount = data.days.length, monthCount = months.size;
   const bigCount = data.days.filter((d) => d.big).length, smallCount = dayCount - bigCount;
   // A busy year in a short video: big days and month titles go a little quicker so photos still get room.
-  let dayDur = 3.2, bigDur = 5, monthDur = 1.6;
-  const ends = 3.5 + 4 + 5;
-  if (ends + smallCount * dayDur + bigCount * bigDur + monthCount * monthDur > target * 0.55) { dayDur = 2.2; bigDur = 3.8; monthDur = 1.1; }
+  let dayDur = 3.6, bigDur = 5.5, monthDur = 2;
+  const ends = 4 + 4 + 5.5;
+  if (ends + smallCount * dayDur + bigCount * bigDur + monthCount * monthDur > target * 0.55) { dayDur = 2.8; bigDur = 4.2; monthDur = 1.5; }
   const fixed = ends + smallCount * dayDur + bigCount * bigDur + monthCount * monthDur;
   // Photos fill the rest. A longer video shows more of each album and lingers a little longer on each photo.
   const budget = Math.max(0, target - fixed), pace = target >= 300 ? 3.1 : target >= 180 ? 2.8 : 2.4;
@@ -121,12 +121,15 @@ function plan(app, year, data, target, mix = 0) {
       : Array.from({ length: share }, (_, i) => a.photos[Math.floor((i * a.photos.length) / share)]);
     return pick.map((url, i) => ({ kind: 'photo', dur: perPhoto, url, title: withTitle && i === 0 ? a.title : '', sub: withTitle && i === 0 ? new Date(a.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : '', n: i }));
   };
-  const slides = [{ kind: 'intro', dur: 3.5, name: c.name || 'Our family', year }];
+  // A photo from that part of the year sits (blurred) behind each title card.
+  const allPhotos = data.albums.flatMap((a) => a.photos), pickBg = (n) => allPhotos.length ? allPhotos[Math.floor((rand ? rand() : (n * 0.618) % 1) * allPhotos.length)] : null;
+  const firstOf = (list) => { for (const it of list) { const p = it.kind === 'album' ? it.photos[0] : it.album?.photos[0]; if (p) return p; } return null; };
+  const slides = [{ kind: 'intro', dur: 4, name: c.name || 'Our family', year, bgUrl: pickBg(1) }];
   slides.push({ kind: 'stats', dur: 4, stats: [
     [data.albums.length, data.albums.length === 1 ? 'album' : 'albums'], [photosTotal, photosTotal === 1 ? 'photo' : 'photos'],
-    [dayCount, dayCount === 1 ? 'big day' : 'big days'], [data.people.length, 'in the family']] });
+    [dayCount, dayCount === 1 ? 'big day' : 'big days'], [data.people.length, 'in the family']], bgUrl: pickBg(2) });
   [...months.keys()].sort((a, b) => a - b).forEach((m) => {
-    slides.push({ kind: 'month', dur: monthDur, label: MONTHS[m] });
+    slides.push({ kind: 'month', dur: monthDur, label: MONTHS[m], bgUrl: firstOf(months.get(m)) });
     months.get(m).forEach((it) => {
       if (it.kind === 'album') { slides.push(...photosOf(it, true)); return; }
       if (!it.big) { slides.push({ ...it, kind: 'day', dur: dayDur }); return; }
@@ -137,7 +140,7 @@ function plan(app, year, data, target, mix = 0) {
       if (pics.length) { pics[0].title = it.album.title; pics[0].sub = ''; slides.push(...pics); }
     });
   });
-  slides.push({ kind: 'outro', dur: 5, next: year + 1, motto: c.motto || '', people: data.people });
+  slides.push({ kind: 'outro', dur: 5.5, next: year + 1, motto: c.motto || '', people: data.people, bgUrl: pickBg(3) });
   let t = 0; slides.forEach((s) => { s.start = t; t += s.dur; });
   return { slides, total: t };
 }
@@ -165,12 +168,12 @@ function wrap(ctx, text, maxW) {
   if (line) lines.push(line);
   return lines;
 }
-function text(ctx, str, x, y, size, { weight = 700, color = '#fff', align = 'center', maxW = W - 160, lh = 1.15, shadow = true } = {}) {
-  ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
+function text(ctx, str, x, y, size, { weight = 700, color = '#fff', align = 'center', maxW = W - 160, lh = 1.15, shadow = true, font = FONT, spacing = '0px' } = {}) {
+  ctx.font = `${weight} ${size}px ${font}`; if ('letterSpacing' in ctx) ctx.letterSpacing = spacing; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
   ctx.shadowColor = shadow ? 'rgba(0,0,0,0.35)' : 'transparent'; ctx.shadowBlur = shadow ? 18 : 0;
   const lines = wrap(ctx, str, maxW);
   lines.forEach((l, i) => ctx.fillText(l, x, y + (i - (lines.length - 1) / 2) * size * lh));
-  ctx.shadowBlur = 0;
+  ctx.shadowBlur = 0; if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   return lines.length * size * lh;
 }
 function cover(ctx, img, zoom, panX, panY) {
@@ -198,32 +201,6 @@ function wholePhoto(ctx, img) {
   ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
   ctx.restore();
 }
-// Falling confetti for the big moments (still sprinkles when the phone asks for less motion).
-const CONFETTI = Array.from({ length: 70 }, (_, i) => ({ x: (i * 0.6180339) % 1, d: 0.5 + ((i * 0.37) % 1) * 0.8, sp: 0.6 + ((i * 0.71) % 1) * 0.7, c: ['#FFD54F', '#FF8A80', '#80D8FF', '#B9F6CA', '#FFFFFF', '#F8BBD0'][i % 6], r: (i * 1.7) % 6.28 }));
-function confetti(ctx, t, still) {
-  ctx.save();
-  const base = ctx.globalAlpha;
-  for (const p of CONFETTI) {
-    const y = still ? ((p.x * 7.3) % 1) * H : ((t * p.sp * 0.22 + p.x * 3.1) % 1.2 - 0.1) * H;
-    const x = p.x * W + (still ? 0 : Math.sin(t * 1.6 * p.sp + p.r) * 30);
-    ctx.translate(x, y); ctx.rotate(p.r + (still ? 0 : t * 2 * p.sp));
-    ctx.fillStyle = p.c; ctx.globalAlpha = base * 0.85; ctx.fillRect(-9 * p.d, -4 * p.d, 18 * p.d, 8 * p.d);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-  }
-  ctx.restore();
-}
-
-function bg(ctx, tint, t) {
-  const g = ctx.createLinearGradient(0, 0, W * 0.4, H);
-  g.addColorStop(0, `rgb(${tint.map((v) => Math.round(v * 0.75)).join(',')})`);
-  g.addColorStop(1, `rgb(${tint.map((v) => Math.round(v * 0.32)).join(',')})`);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  // soft drifting light
-  const x = W * (0.3 + 0.4 * Math.sin(t * 0.35)), y = H * (0.3 + 0.15 * Math.cos(t * 0.27));
-  const r = ctx.createRadialGradient(x, y, 0, x, y, W * 0.9);
-  r.addColorStop(0, 'rgba(255,255,255,0.16)'); r.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
-}
 function faceCircle(ctx, img, name, cx, cy, r, tint) {
   ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
   ctx.fillStyle = '#fff'; ctx.fill(); ctx.clip();
@@ -233,120 +210,308 @@ function faceCircle(ctx, img, name, cx, cy, r, tint) {
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
 }
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+const backOut = (x) => { const p = Math.min(1, Math.max(0, x)) - 1, c = 1.5; return 1 + (c + 1) * p * p * p + c * p * p; }; // a little overshoot, then settles
+const smooth = (x) => { const p = Math.min(1, Math.max(0, x)); return p * p * (3 - 2 * p); };
+
+// ───────── the film look ─────────
+// Titles in a book face (the journal's), small letter-spaced captions, slow camera moves on every photo, a soft
+// vignette, a little warmth and fine moving grain, and a different transition between shots.
+const SERIF = '"Cormorant Garamond", "Iowan Old Style", Palatino, Georgia, serif';
+const MOVES = ['in', 'out', 'left', 'right', 'rise'];
+let grainTile = null, vignette = null;
+function grain() {
+  if (grainTile) return grainTile;
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d'), d = x.createImageData(256, 256);
+  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+  x.putImageData(d, 0, 0);
+  return (grainTile = c);
+}
+function finish(ctx, t, still) {
+  const key = W + 'x' + H;
+  if (vignette?.key !== key) {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d'), g = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.38, W / 2, H / 2, Math.hypot(W, H) * 0.62);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.55)');
+    x.fillStyle = g; x.fillRect(0, 0, W, H); vignette = c; c.key = key;
+  }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  ctx.drawImage(vignette, 0, 0);
+  ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = 'rgba(255,184,112,0.22)'; ctx.fillRect(0, 0, W, H);
+  // grain moves 24 times a second, like film
+  const f = still ? 0 : Math.floor(t * 24), ox = (f * 97) % 256, oy = (f * 61) % 256;
+  ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.08;
+  ctx.translate(-ox, -oy); ctx.fillStyle = ctx.createPattern(grain(), 'repeat'); ctx.fillRect(0, 0, W + 256, H + 256);
+  ctx.restore();
+}
+// Behind titles: a photo from that part of the year, blurred and dimmed and slowly drifting, or a deep shade of the
+// circle's color.
+function filmBg(ctx, img, k, tint, gold) {
+  if (img) {
+    const z = 1.14 + 0.06 * k, w = W * z, h = H * z;
+    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(soft(img, 90), (W - w) / 2 - W * 0.02 * k, (H - h) / 2, w, h);
+    ctx.fillStyle = gold ? 'rgba(58,38,4,0.58)' : 'rgba(10,8,6,0.6)'; ctx.fillRect(0, 0, W, H);
+    ctx.restore(); return;
+  }
+  const g = ctx.createLinearGradient(0, 0, W * 0.5, H), c = gold ? [154, 116, 20] : tint;
+  g.addColorStop(0, `rgb(${c.map((v) => Math.round(v * 0.34)).join(',')})`);
+  g.addColorStop(1, `rgb(${c.map((v) => Math.round(v * 0.08)).join(',')})`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const x = W * (0.3 + 0.3 * k), r = ctx.createRadialGradient(x, H * 0.3, 0, x, H * 0.3, W * 0.8);
+  r.addColorStop(0, gold ? 'rgba(255,230,160,0.16)' : 'rgba(255,240,220,0.09)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
+}
+// A photo with a slow camera move. Photos close to the screen's shape fill it (a little cropped, like film);
+// others are shown whole over a blurred copy of themselves.
+function moving(ctx, img, k, move) {
+  const a = 0.07;
+  let z = 1, dx = 0, dy = 0;
+  if (move === 'in') z = 1 + a * k;
+  else if (move === 'out') z = 1 + a * (1 - k);
+  else if (move === 'left') { z = 1 + a * 0.6; dx = (0.5 - k) * W * 0.035; }
+  else if (move === 'right') { z = 1 + a * 0.6; dx = (k - 0.5) * W * 0.035; }
+  else { z = 1 + a * 0.5; dy = (0.5 - k) * H * 0.035; }
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  const ratio = (img.width / img.height) / (W / H);
+  if (ratio > 0.8 && ratio < 1.25) {
+    const s = Math.max(W / img.width, H / img.height) * z, w = img.width * s, h = img.height * s;
+    ctx.drawImage(img, (W - w) / 2 + dx, (H - h) / 2 + dy, w, h);
+  } else {
+    const bz = 1.16, bw = W * bz, bh = H * bz;
+    ctx.drawImage(soft(img), (W - bw) / 2 - dx * 0.5, (H - bh) / 2 - dy * 0.5, bw, bh);
+    ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(0, 0, W, H);
+    const s = Math.min(W / img.width, H / img.height) * 0.94 * z, w = img.width * s, h = img.height * s;
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 12;
+    ctx.drawImage(img, (W - w) / 2 + dx, (H - h) / 2 + dy, w, h);
+  }
+  ctx.restore();
+}
+// Soft floating lights for the big moments (they hold still when the phone asks for less motion).
+const BOKEH = Array.from({ length: 26 }, (_, i) => ({ x: (i * 0.6180339) % 1, y: (i * 0.4142135) % 1, r: 18 + ((i * 37) % 60), sp: 0.4 + ((i * 0.71) % 1) * 0.6, a: 0.06 + ((i * 0.29) % 1) * 0.12 }));
+function bokeh(ctx, t, still, gold) {
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const base = ctx.globalAlpha;
+  for (const b of BOKEH) {
+    const y = ((b.y - (still ? 0 : t * 0.025 * b.sp)) % 1 + 1) % 1 * (H + 200) - 100, x = b.x * W + (still ? 0 : Math.sin(t * 0.5 * b.sp + b.x * 6) * 24);
+    ctx.globalAlpha = base * b.a; ctx.fillStyle = gold ? '#FFD98A' : '#FFE9CF';
+    ctx.beginPath(); ctx.arc(x, y, b.r * (WIDE ? 1 : 1.2), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+// The people in a big day, as large photos (up to six) that fill the space they're given, each with their name.
+// Each photo arrives its own way (the style changes from one big day to the next): it pops up, slides in from the
+// side, drops in and settles, or is unveiled from the bottom up like a curtain rising.
+function portraits(ctx, who, imgs, box, t, tint, still, enter = 'pop', dir = 1) {
+  const ppl = who.slice(0, 6), n = ppl.length, gap = Math.round(Math.min(box.w, box.h) * 0.04);
+  if (!n) return;
+  let best = { size: 0, cols: 1 };
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols), size = Math.min((box.w - (cols - 1) * gap) / cols, (box.h - (rows - 1) * gap) / rows);
+    if (size > best.size) best = { size, cols };
+  }
+  const { size, cols } = best, rows = Math.ceil(n / cols), r = size * 0.07;
+  const top = box.y + (box.h - (rows * size + (rows - 1) * gap)) / 2;
+  ppl.forEach((m, i) => {
+    const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols), col = i % cols;
+    const x0 = box.x + (box.w - (inRow * size + (inRow - 1) * gap)) / 2 + col * (size + gap), y0 = top + row * (size + gap);
+    const a = still ? 1 : Math.min(1, Math.max(0, (t - 0.2 - i * 0.2) / 0.95));
+    let dx = 0, dy = 0, sc = 1, rot = 0, fade = still ? 1 : ease(a * 2.2), open = 1;
+    if (!still) {
+      if (enter === 'pop') sc = 0.5 + 0.5 * backOut(a);
+      else if (enter === 'slide') { dx = dir * (1 - ease(a)) * W * 0.55; rot = dir * (1 - ease(a)) * 0.08; }
+      else if (enter === 'drop') { dy = -(1 - backOut(a)) * H * 0.45; rot = (i % 2 ? 1 : -1) * (1 - ease(a)) * 0.05; }
+      else { open = ease(a); sc = 1.06 - 0.06 * ease(a); fade = 1; } // 'open'
+    }
+    if (!fade || !open) return;
+    ctx.save(); ctx.globalAlpha *= fade;
+    ctx.translate(x0 + size / 2 + dx, y0 + size / 2 + dy); ctx.rotate(rot); ctx.scale(sc, sc); ctx.translate(-size / 2, -size / 2);
+    if (open < 1) { ctx.beginPath(); ctx.rect(-20, size * (1 - open), size + 40, size * open + 40); ctx.clip(); }
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 14;
+    roundRect(ctx, 0, 0, size, size, r); ctx.fillStyle = `rgb(${tint.map((v) => Math.round(v * 0.6)).join(',')})`; ctx.fill();
+    ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.save(); roundRect(ctx, 0, 0, size, size, r); ctx.clip();
+    const img = imgs.get(m.photo);
+    if (img) {
+      const z = 1 + (still ? 0 : 0.05 * Math.min(1, t / 6)), s = Math.max(size / img.width, size / img.height) * z;
+      ctx.drawImage(img, (size - img.width * s) / 2, (size - img.height * s) / 2, img.width * s, img.height * s);
+    } else {
+      ctx.fillStyle = '#fff'; ctx.font = `600 ${size * 0.5}px ${SERIF}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText((m.name || '?').trim().charAt(0).toUpperCase(), size / 2, size / 2);
+    }
+    // the name, on a soft shade at the bottom of the photo
+    const g = ctx.createLinearGradient(0, size * 0.62, 0, size); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.62)');
+    ctx.fillStyle = g; ctx.fillRect(0, size * 0.6, size, size * 0.4);
+    ctx.restore();
+    text(ctx, m.name || '', size / 2, size - Math.max(34, size * 0.085), Math.max(30, Math.round(size * 0.075)), { weight: 600, maxW: size - 30, shadow: true });
+    roundRect(ctx, 0, 0, size, size, r); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.stroke();
+    ctx.restore();
+  });
+}
+// A title block: a small spaced caption, the words in the book face, then smaller lines. Returns nothing; draws
+// from top y, aligned left (x is the left edge) or centered (x is the middle).
+function titleBlock(ctx, { eyebrow, head, sub, date, gold }, x, yMid, maxW, align, t, still, scale = 1) {
+  const eb = Math.round(36 * scale), hs = Math.round((WIDE ? 112 : 120) * scale), ss = Math.round(52 * scale), ds = Math.round(40 * scale), gap = 26 * scale;
+  ctx.font = `600 ${hs}px ${SERIF}`;
+  const hh = wrap(ctx, head, maxW).length * hs * 1.04;
+  ctx.font = `500 ${ss}px ${FONT}`;
+  const sh = sub ? wrap(ctx, sub, maxW).length * ss * 1.2 : 0;
+  const h = (eyebrow ? eb + gap : 0) + hh + (sh ? gap * 0.6 + sh : 0) + (date ? gap * 0.8 + ds : 0);
+  let y = yMid - h / 2;
+  const at = (d, len = 0.8) => (still ? 1 : ease((t - d) / len));
+  const line = (str, size, o) => { const lines = wrap((ctx.font = `${o.weight} ${size}px ${o.font || FONT}`, ctx), str, maxW); lines.forEach((l, i) => { text(ctx, l, x, y + size * o.lh * (i + 0.5), size, { ...o, align, maxW: 99999 }); }); return lines.length * size * o.lh; };
+  if (eyebrow) { ctx.save(); ctx.globalAlpha *= at(0.1); line(eyebrow.toUpperCase(), eb, { weight: 600, color: gold ? '#FFE3A0' : 'rgba(255,255,255,0.82)', spacing: `${Math.round(eb * 0.22)}px`, lh: 1, shadow: false }); ctx.restore(); y += eb + gap; }
+  ctx.save(); ctx.globalAlpha *= at(0.35, 1); ctx.translate(0, (1 - at(0.35, 1)) * 24);
+  line(head, hs, { weight: 600, font: SERIF, lh: 1.04 }); ctx.restore(); y += hh;
+  if (sh) { y += gap * 0.6; ctx.save(); ctx.globalAlpha *= at(0.8); line(sub, ss, { weight: 500, lh: 1.2, color: 'rgba(255,255,255,0.92)' }); ctx.restore(); y += sh; }
+  if (date) { y += gap * 0.8; ctx.save(); ctx.globalAlpha *= at(1); line(date, ds, { weight: 500, color: 'rgba(255,255,255,0.72)', spacing: '2px', lh: 1, shadow: false }); ctx.restore(); }
+}
+const longDay = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
 
 function drawSlide(ctx, s, t, env) {
   const { tint, imgs, still } = env;
-  const k = still ? 0 : t / s.dur; // 0 → 1 through the slide
+  const k = still ? 0.5 : Math.min(1.3, t / s.dur); // 0 → 1 through the shot (and a little past it during the next transition)
   if (s.kind === 'photo') {
     const img = imgs.get(s.url);
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-    if (img) wholePhoto(ctx, img);
-    if (s.title) {
-      const g = ctx.createLinearGradient(0, H * 0.6, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.72)');
-      ctx.fillStyle = g; ctx.fillRect(0, H * 0.6, W, H * 0.4);
-      ctx.globalAlpha *= ease(t / 0.6);
-      // The title sits above the date however many lines it takes.
-      const size = WIDE ? 76 : 84;
-      ctx.font = `700 ${size}px ${FONT}`;
-      const titleH = wrap(ctx, s.title, W - 200).length * size * 1.15;
-      text(ctx, s.title, W / 2, H - (WIDE ? 150 : 210) - titleH / 2, size, { maxW: W - 200 });
-      text(ctx, s.sub, W / 2, H - (WIDE ? 95 : 150), 46, { weight: 500, color: 'rgba(255,255,255,0.85)' });
+    if (img) moving(ctx, img, k, s.move);
+    if (s.title) { // a new album: its name in the lower corner, like a film's place card
+      const g = ctx.createLinearGradient(0, H * 0.55, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.7)');
+      ctx.fillStyle = g; ctx.fillRect(0, H * 0.55, W, H * 0.45);
+      const fade = still ? 1 : ease((t - 0.3) / 0.9) * (1 - ease((t - s.dur + 0.6) / 0.6));
+      ctx.save(); ctx.globalAlpha *= fade;
+      const left = WIDE ? W * 0.07 : W / 2, align = WIDE ? 'left' : 'center';
+      titleBlock(ctx, { eyebrow: s.sub, head: s.title }, left, H - (WIDE ? 190 : 300), WIDE ? W * 0.6 : W - 140, align, t - 0.2, still, WIDE ? 0.8 : 0.85);
+      ctx.restore();
     }
     return;
   }
-  bg(ctx, tint, env.clock);
   if (s.kind === 'intro') {
-    const a = ease(t / 1.2);
-    ctx.globalAlpha *= a;
-    text(ctx, s.name, W / 2, H * 0.42 - (1 - a) * 40, WIDE ? 130 : 120, { maxW: W - 160 });
-    text(ctx, `Our ${s.year}`, W / 2, H * (WIDE ? 0.6 : 0.54), WIDE ? 70 : 72, { weight: 500, color: 'rgba(255,255,255,0.88)' });
+    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint);
+    const a = still ? 1 : ease((t - 0.3) / 1.4);
+    ctx.save(); ctx.globalAlpha *= a;
+    const sc = still ? 1 : 1.04 - 0.04 * a;
+    ctx.translate(W / 2, H * 0.45); ctx.scale(sc, sc); ctx.translate(-W / 2, -H * 0.45);
+    text(ctx, s.name, W / 2, H * 0.45, WIDE ? 150 : 132, { font: SERIF, weight: 600, maxW: W - 200 });
+    ctx.restore();
+    const b = still ? 1 : ease((t - 1.1) / 1);
+    ctx.save(); ctx.globalAlpha *= b;
+    const lw = W * (WIDE ? 0.12 : 0.22) * b; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(W / 2 - lw / 2, H * (WIDE ? 0.56 : 0.535), lw, 2);
+    text(ctx, `OUR ${s.year}`, W / 2, H * (WIDE ? 0.62 : 0.575), WIDE ? 42 : 46, { weight: 600, spacing: '12px', color: 'rgba(255,255,255,0.85)', shadow: false });
+    ctx.restore();
   } else if (s.kind === 'stats') {
-    text(ctx, 'Our year together', W / 2, H * (WIDE ? 0.2 : 0.2), 74, { weight: 600 });
+    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint);
+    text(ctx, 'OUR YEAR TOGETHER', W / 2, H * (WIDE ? 0.24 : 0.2), WIDE ? 38 : 42, { weight: 600, spacing: '10px', color: 'rgba(255,255,255,0.82)', shadow: false });
     s.stats.forEach(([n, label], i) => {
-      // A row of four on a TV; a column on a phone.
-      const x = WIDE ? W * (i + 0.5) / 4 : W / 2, y = WIDE ? H * 0.52 : H * 0.36 + i * 300, a = ease((t - i * 0.25) / 0.7);
+      const x = WIDE ? W * (i + 0.5) / 4 : W / 2, y = WIDE ? H * 0.5 : H * 0.34 + i * 300, a = still ? 1 : ease((t - 0.3 - i * 0.3) / 0.9);
       ctx.save(); ctx.globalAlpha *= a;
-      text(ctx, String(Math.round(n * ease((t - i * 0.25) / 1.6))), x, y, WIDE ? 200 : 190, { weight: 800, maxW: W / 4 });
-      text(ctx, label, x, y + (WIDE ? 135 : 125), 54, { weight: 500, color: 'rgba(255,255,255,0.85)', maxW: WIDE ? W / 4 - 20 : W - 160 });
+      text(ctx, String(Math.round(n * (still ? 1 : ease((t - 0.3 - i * 0.3) / 1.8)))), x, y, WIDE ? 190 : 180, { font: SERIF, weight: 600, maxW: W / 4 });
+      text(ctx, label.toUpperCase(), x, y + (WIDE ? 120 : 115), WIDE ? 34 : 38, { weight: 600, spacing: '6px', color: 'rgba(255,255,255,0.8)', maxW: WIDE ? W / 4 - 20 : W - 160, shadow: false });
       ctx.restore();
     });
   } else if (s.kind === 'month') {
-    const a = ease(t / 0.5);
-    ctx.globalAlpha *= a;
-    text(ctx, s.label, W / 2, H / 2 + (1 - a) * 50, WIDE ? 170 : 150, { weight: 800 });
-  } else if (s.kind === 'day') {
-    const a = ease(t / 0.6);
+    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint);
+    const a = still ? 1 : ease((t - 0.1) / 0.7);
     ctx.save(); ctx.globalAlpha *= a;
-    ctx.font = `${(WIDE ? 190 : 230) + 30 * Math.sin(Math.min(1, t / 0.6) * Math.PI)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(s.emoji, W / 2, H * (WIDE ? 0.22 : 0.3));
-    text(ctx, s.title, W / 2, H * (WIDE ? 0.47 : 0.5), WIDE ? 92 : 96, { maxW: W - 200 });
-    const d = new Date(s.date + 'T12:00:00');
-    text(ctx, d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }), W / 2, H * (WIDE ? 0.6 : 0.6), 54, { weight: 500, color: 'rgba(255,255,255,0.85)' });
-    const who = s.who.slice(0, WIDE ? 7 : 5), r = WIDE ? 80 : 95, gap = 30, total = who.length * r * 2 + (who.length - 1) * gap;
-    who.forEach((m, i) => faceCircle(ctx, imgs.get(m.photo), m.name, W / 2 - total / 2 + r + i * (r * 2 + gap), H * (WIDE ? 0.8 : 0.75), r, tint));
+    text(ctx, s.label, W / 2, H / 2, WIDE ? 180 : 160, { font: SERIF, weight: 500, spacing: `${Math.round((still ? 1 : a) * 6)}px` });
     ctx.restore();
-  } else if (s.kind === 'big') {
-    // A worded slide for the year's really big moments: a new baby, a wedding, a milestone anniversary or birthday.
-    const back = s.bgUrl && imgs.get(s.bgUrl);
-    if (back) { // a photo from the album that goes with it, softly blurred behind the words
-      ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(soft(back, 140), -W * 0.03, -H * 0.03, W * 1.06, H * 1.06);
-      ctx.fillStyle = s.gold ? 'rgba(70,48,4,0.55)' : 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, W, H); ctx.restore();
-    } else if (s.gold) { // golden and later anniversaries: a warm gold background instead of the circle's color
-      const g = ctx.createLinearGradient(0, 0, W * 0.4, H); g.addColorStop(0, '#9A7414'); g.addColorStop(1, '#3B2A06');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      const x = W * (0.3 + 0.4 * Math.sin(env.clock * 0.35)), r = ctx.createRadialGradient(x, H * 0.3, 0, x, H * 0.3, W * 0.9);
-      r.addColorStop(0, 'rgba(255,236,170,0.28)'); r.addColorStop(1, 'rgba(255,236,170,0)'); ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
+  } else if (s.kind === 'day' || s.kind === 'big') {
+    // A day worth remembering: the people in it, big, beside the words. The year's really big moments (a new baby,
+    // a wedding, a milestone) get a photo from their album behind them and soft floating lights.
+    const big = s.kind === 'big';
+    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint, s.gold);
+    if (big) bokeh(ctx, t, still, s.gold);
+    const words = big ? { eyebrow: `${s.emoji}  ${s.big.eyebrow}`, head: s.big.head, sub: s.big.sub || '', date: /^Born /.test(s.big.sub || '') ? '' : longDay(s.date), gold: s.gold }
+      : { eyebrow: `${s.emoji}  ${longDay(s.date)}`, head: s.title, gold: false };
+    const who = s.who || [];
+    if (!who.length) titleBlock(ctx, words, W / 2, H / 2, W - 240, 'center', t, still, big ? 1.15 : 1);
+    else if (WIDE) {
+      portraits(ctx, who, imgs, { x: W * 0.05, y: H * 0.09, w: W * 0.5, h: H * 0.82 }, t - (s.trLen || 0) * 0.5, tint, still, s.enter, s.dir);
+      titleBlock(ctx, words, W * 0.6, H / 2, W * 0.35, 'left', t - 0.3, still, big ? 1 : 0.85);
+    } else {
+      portraits(ctx, who, imgs, { x: W * 0.06, y: H * 0.07, w: W * 0.88, h: H * 0.5 }, t - (s.trLen || 0) * 0.5, tint, still, s.enter, s.dir);
+      titleBlock(ctx, words, W / 2, H * 0.78, W - 140, 'center', t - 0.3, still, big ? 0.95 : 0.8);
     }
-    confetti(ctx, t, still);
-    const at = (d, len = 0.6) => ease((t - d) / len);
-    const gap = WIDE ? 28 : 44, em = WIDE ? 130 : 200, eb = WIDE ? 52 : 58, hs = WIDE ? 136 : 150, ss = WIDE ? 64 : 70, ds = WIDE ? 48 : 54;
-    const who = s.who.slice(0, WIDE ? 6 : 4), r = WIDE ? 78 : 110, fg = 30;
-    const maxW = W - (WIDE ? 260 : 140);
-    ctx.font = `800 ${hs}px ${FONT}`;
-    const hh = wrap(ctx, s.big.head, maxW).length * hs * 1.1;
-    ctx.font = `600 ${ss}px ${FONT}`;
-    const sh = s.big.sub ? wrap(ctx, s.big.sub, W - 200).length * ss * 1.15 : 0;
-    const showDate = !/^Born /.test(s.big.sub || '');
-    // Everything centered on the screen as one block.
-    const block = em + gap + eb + gap * 0.8 + hh + gap + (sh ? sh + gap * 0.5 : 0) + (showDate ? ds * 1.15 : 0) + (who.length ? gap * 2 + r * 2 : 0);
-    let y = Math.max(40, (H - block) / 2);
-    ctx.save(); ctx.globalAlpha *= at(0, 0.5);
-    ctx.font = `${em * (0.85 + 0.15 * at(0, 0.7))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(s.emoji, W / 2, y + em / 2); ctx.restore();
-    y += em + gap;
-    ctx.save(); ctx.globalAlpha *= at(0.25);
-    text(ctx, s.big.eyebrow.toUpperCase(), W / 2, y + eb / 2, eb, { weight: 700, color: s.gold ? '#FFE9A8' : 'rgba(255,255,255,0.88)' });
-    ctx.restore();
-    y += eb + gap * 0.8;
-    ctx.save(); ctx.globalAlpha *= at(0.5, 0.7);
-    text(ctx, s.big.head, W / 2, y + hh / 2 + (1 - at(0.5, 0.7)) * 30, hs, { weight: 800, maxW, lh: 1.1 });
-    ctx.restore();
-    y += hh + gap;
-    ctx.save(); ctx.globalAlpha *= at(1);
-    if (sh) { text(ctx, s.big.sub, W / 2, y + sh / 2, ss, { weight: 600, maxW: W - 200 }); y += sh + gap * 0.5; }
-    if (showDate) { text(ctx, new Date(s.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }), W / 2, y + ds / 2, ds, { weight: 500, color: 'rgba(255,255,255,0.8)' }); y += ds * 1.15; }
-    ctx.restore();
-    const total = who.length * r * 2 + (who.length - 1) * fg, fy = Math.min(y + gap * 2 + r, H - r - 30);
-    ctx.save(); ctx.globalAlpha *= at(1.3);
-    who.forEach((m, i) => faceCircle(ctx, imgs.get(m.photo), m.name, W / 2 - total / 2 + r + i * (r * 2 + fg), fy, r, tint));
-    ctx.restore();
   } else if (s.kind === 'outro') {
+    filmBg(ctx, s.bgUrl && imgs.get(s.bgUrl), k, tint);
     const ppl = s.people.slice(0, WIDE ? 36 : 30), n = ppl.length;
     const cols = WIDE ? (n <= 6 ? n : n <= 16 ? Math.ceil(n / 2) : Math.ceil(n / 3)) : (n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5);
     const rows = Math.ceil(n / Math.max(1, cols)), area = WIDE ? H * 0.56 : H * 0.5;
-    const r = Math.max(30, Math.min(WIDE ? 110 : 120, (W - 200) / Math.max(1, cols) / 2 - 14, area / rows / 2 - 14)), top = H * (WIDE ? 0.1 : 0.2);
+    const r = Math.max(30, Math.min(WIDE ? 120 : 130, (W - 200) / Math.max(1, cols) / 2 - 14, area / rows / 2 - 14)), top = H * (WIDE ? 0.1 : 0.2);
     ppl.forEach((m, i) => {
-      const a = ease((t - i * 0.05) / 0.5);
-      ctx.save(); ctx.globalAlpha *= a;
+      const a = still ? 1 : Math.min(1, Math.max(0, (t - 0.2 - i * 0.08) / 0.8)); // each face pops up in turn
+      if (!a) return;
+      ctx.save(); ctx.globalAlpha *= ease(a * 2.5);
       const row = Math.floor(i / cols), col = i % cols, inRow = Math.min(cols, n - row * cols);
       const x = W / 2 + (col - (inRow - 1) / 2) * (r * 2 + 28), y = top + row * (r * 2 + 28) + r;
-      faceCircle(ctx, imgs.get(m.photo), m.name, x, y, r, tint);
+      faceCircle(ctx, imgs.get(m.photo), m.name, x, y, r * (still ? 1 : 0.4 + 0.6 * backOut(a)), tint);
       ctx.restore();
     });
-    const a = ease((t - 0.8) / 0.8);
+    const a = still ? 1 : ease((t - 1) / 1.2);
     ctx.globalAlpha *= a;
-    text(ctx, `Here's to ${s.next}`, W / 2, H * (WIDE ? 0.78 : 0.74), WIDE ? 100 : 104, { weight: 800 });
-    if (s.motto) text(ctx, `“${s.motto}”`, W / 2, H * (WIDE ? 0.9 : 0.84), WIDE ? 46 : 50, { weight: 500, color: 'rgba(255,255,255,0.88)', maxW: W - 240 });
+    text(ctx, `Here's to ${s.next}`, W / 2, H * (WIDE ? 0.78 : 0.74), WIDE ? 112 : 112, { font: SERIF, weight: 600 });
+    if (s.motto) text(ctx, `“${s.motto}”`, W / 2, H * (WIDE ? 0.9 : 0.84), WIDE ? 46 : 50, { font: SERIF, weight: 500, color: 'rgba(255,255,255,0.88)', maxW: W - 240 });
+  }
+}
+
+// ───────── between shots ─────────
+// Each cut gets its own transition, picked from the mix number (so what plays is what's saved). Two shots are
+// never laid over each other: one fades out before the next fades in (through black, or through warm light), or
+// they move side by side (a push, a rise, a slide-over, a wipe), or the old one zooms out of the way first.
+// Months open from black and the year's big moments through warm light. With Reduce Motion, every cut is a plain
+// fade through black.
+const TR_LEN = { dip: 1, push: 0.85, rise: 0.85, slide: 0.95, zoom: 0.9, leak: 1.1, wipe: 0.9 };
+const PHOTO_TR = ['dip', 'push', 'rise', 'slide', 'zoom', 'leak', 'wipe'];
+const ENTER = ['pop', 'slide', 'drop', 'open'];
+function direct(slides, mix, still) {
+  const r = rng((mix + 1) * 104729);
+  let last = '', lastMove = '', e = Math.floor(r() * ENTER.length);
+  slides.forEach((s, i) => {
+    if (s.kind === 'day' || s.kind === 'big') s.enter = ENTER[e++ % ENTER.length];
+    if (s.kind === 'photo') { let mv; do { mv = MOVES[Math.floor(r() * MOVES.length)]; } while (mv === lastMove); s.move = lastMove = mv; }
+    s.dir = r() < 0.5 ? 1 : -1;
+    let tr;
+    if (i === 0 || s.kind === 'month' || s.kind === 'outro' || slides[i - 1].kind === 'stats' || slides[i - 1].kind === 'month' || s.kind === 'day') tr = 'dip';
+    else if (s.kind === 'big') tr = 'leak';
+    else { do { tr = PHOTO_TR[Math.floor(r() * PHOTO_TR.length)]; } while (tr === last); }
+    if (still) tr = 'dip';
+    s.tr = tr; s.trLen = Math.min(TR_LEN[tr], s.dur * 0.6); last = tr;
+  });
+}
+function transition(ctx, prev, cur, p, draw) {
+  const e = smooth(p), tr = cur.tr || 'dip', dir = cur.dir || 1;
+  const layer = (fn) => { ctx.save(); fn(); ctx.restore(); };
+  if (tr === 'push' || tr === 'rise') { // side by side (or one above the other), the new shot pushing the old one off
+    const x = tr === 'push' ? W : 0, y = tr === 'rise' ? H : 0;
+    layer(() => { ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); ctx.translate(-dir * e * x, -e * y); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); draw(prev); });
+    layer(() => { ctx.translate(dir * (1 - e) * x, (1 - e) * y); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); draw(cur); });
+  } else if (tr === 'slide') { // the new shot slides over the old one, which sinks back a little
+    layer(() => { ctx.translate(W / 2, H / 2); ctx.scale(1 - 0.06 * e, 1 - 0.06 * e); ctx.translate(-W / 2, -H / 2); draw(prev); ctx.fillStyle = `rgba(0,0,0,${0.5 * e})`; ctx.fillRect(0, 0, W, H); });
+    layer(() => { ctx.translate(dir * (1 - e) * W, 0); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 60; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.shadowColor = 'transparent'; draw(cur); });
+  } else if (tr === 'zoom') { // the old shot rushes toward you and fades away, then the new one settles in from a little closer
+    if (p < 0.5) { const q = smooth(p * 2); layer(() => { ctx.translate(W / 2, H / 2); ctx.scale(1 + 0.25 * q, 1 + 0.25 * q); ctx.translate(-W / 2, -H / 2); draw(prev); }); ctx.fillStyle = `rgba(0,0,0,${q})`; ctx.fillRect(0, 0, W, H); }
+    else { const q = smooth((p - 0.5) * 2); layer(() => { ctx.translate(W / 2, H / 2); ctx.scale(1.12 - 0.12 * q, 1.12 - 0.12 * q); ctx.translate(-W / 2, -H / 2); draw(cur); }); ctx.fillStyle = `rgba(0,0,0,${1 - q})`; ctx.fillRect(0, 0, W, H); }
+  } else if (tr === 'wipe') { // a soft line of light sweeps across
+    draw(prev);
+    const x = dir > 0 ? e * W : (1 - e) * W;
+    layer(() => { ctx.beginPath(); if (dir > 0) ctx.rect(0, 0, x, H); else ctx.rect(x, 0, W - x, H); ctx.clip(); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); draw(cur); });
+    const g = ctx.createLinearGradient(x - 90, 0, x + 90, 0); g.addColorStop(0, 'rgba(255,240,220,0)'); g.addColorStop(0.5, `rgba(255,240,220,${0.55 * Math.sin(Math.PI * p)})`); g.addColorStop(1, 'rgba(255,240,220,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - 90, 0, 180, H);
+  } else if (tr === 'leak') { // the old shot washes out into warm light, and the new one comes out of it
+    const half = p < 0.5, q = half ? smooth(p * 2) : 1 - smooth((p - 0.5) * 2);
+    draw(half ? prev : cur);
+    ctx.fillStyle = `rgba(255,236,214,${0.92 * q})`; ctx.fillRect(0, 0, W, H);
+    const x = W * (dir > 0 ? 0.15 + 0.7 * p : 0.85 - 0.7 * p);
+    layer(() => {
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(x, H * 0.4, 0, x, H * 0.4, W * 0.75);
+      g.addColorStop(0, `rgba(255,170,90,${0.6 * q})`); g.addColorStop(1, 'rgba(255,90,40,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    });
+  } else { // 'dip': fade to black, then up from black
+    if (p < 0.5) { draw(prev); ctx.fillStyle = `rgba(0,0,0,${smooth(p * 2)})`; } else { draw(cur); ctx.fillStyle = `rgba(0,0,0,${1 - smooth((p - 0.5) * 2)})`; }
+    ctx.fillRect(0, 0, W, H);
   }
 }
 
@@ -550,6 +715,8 @@ export async function openYearVideo(app) {
     setShape(wide); canvas.width = W; canvas.height = H; canvas.style.aspectRatio = `${W} / ${H}`;
     wrap.querySelector('.yr').classList.toggle('wide', wide);
     status.textContent = 'Gathering your year…';
+    // the book face for the titles (loaded in the background when the app opened)
+    await Promise.race([Promise.all(['600 100px "Cormorant Garamond"', '500 100px "Cormorant Garamond"'].map((x) => document.fonts?.load(x))), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
     if (!years_.has(year)) years_.set(year, await gather(app, year));
     const data = years_.get(year);
     show = plan(app, year, data, length, mix);
@@ -565,6 +732,7 @@ export async function openYearVideo(app) {
       if (carry && !x.title) { Object.assign(x, carry); carry = null; }
       return true;
     });
+    direct(show.slides, mix, still);
     let at = 0; show.slides.forEach((x) => { x.start = at; at += x.dur; }); show.total = at;
     const mins = Math.floor(show.total / 60), secs = Math.round(show.total % 60);
     const runs = `${mins ? mins + ' min ' : ''}${secs ? secs + ' sec' : ''}`.trim();
@@ -579,11 +747,13 @@ export async function openYearVideo(app) {
     const ss = show.slides;
     let i = ss.findIndex((s) => t < s.start + s.dur); if (i < 0) i = ss.length - 1;
     const s = ss[i], local = t - s.start;
-    ctx.save(); ctx.globalAlpha = 1; drawSlide(ctx, s, local, env); ctx.restore();
-    if (i > 0 && local < FADE) { // cross-fade from the slide before
-      ctx.save(); ctx.globalAlpha = 1 - local / FADE; drawSlide(ctx, ss[i - 1], ss[i - 1].dur, env); ctx.restore();
-    }
+    const draw = (x) => { ctx.save(); ctx.globalAlpha = 1; drawSlide(ctx, x, x === s ? local : x.dur + local, env); ctx.restore(); };
+    ctx.save(); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    if (i > 0 && local < (s.trLen || FADE)) transition(ctx, ss[i - 1], s, local / (s.trLen || FADE), draw); else draw(s);
+    ctx.restore();
+    finish(ctx, t, env.still);
   };
+  wrap._peek = { frame: (t) => frame(t), show: () => show }; // for checking frames by hand in the browser console
   const play = (onEnd) => new Promise(async (resolve) => {
     if (style === 'own') await decodeSong().catch(() => null);
     cancelAnimationFrame(raf);
