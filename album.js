@@ -38,7 +38,47 @@ const nameList = (l) => l.map((c) => c.name).join(', ');
 const checksField = (name, label, circles, on) => ({ type: 'checks', name, label, options: circles.map((c) => ({ value: c.cid, label: c.name })), value: on ? circles.map((c) => c.cid) : [] });
 
 export function mount(root, app, key, args) {
+  if (args[0] === '~shared') { history.replaceState(null, '', '#/album'); const v = grid(root, app); receiveShared(app); return v; }
   return args[0] ? post(root, app, args[0]) : grid(root, app);
+}
+
+// ───────── photos shared in from another app (Android: Share → Our Circle) ─────────
+// The service worker keeps what was shared (sw.js, "share-in"); here the person picks an album for them, or makes a
+// new one, and they upload the same way as photos picked in the app.
+const SHARED = 'oc-share-in';
+async function takeShared() {
+  const out = [];
+  try {
+    const c = await caches.open(SHARED);
+    for (const k of await c.keys()) {
+      const r = await c.match(k), b = await r.blob();
+      out.push(new File([b], decodeURIComponent(r.headers.get('x-name') || 'photo'), { type: b.type, lastModified: +r.headers.get('x-modified') || Date.now() }));
+    }
+    await caches.delete(SHARED);
+  } catch (e) { console.warn(e); }
+  return out;
+}
+async function receiveShared(app) {
+  const files = await takeShared();
+  if (!files.length) return toast('Nothing came through. Try sharing again.');
+  if (app.state.circle?.paused) return toast(pausedText(app.state.circle, app.isAdmin()), 9000);
+  const albums = (await S.getColl(app.path('album'), { orderBy: ['at', 'desc'], limit: 40 }).catch(() => [])).filter((p) => !p.yearVideo);
+  const vids = files.filter((f) => mediaKind(f) === 'video').length, pics = files.length - vids;
+  const what = [pics && `${pics} photo${pics > 1 ? 's' : ''}`, vids && `${vids} video${vids > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
+  const r = await sheet({ title: `Add ${what}`, submit: 'Next', cancel: 'Cancel',
+    fields: [{ type: 'select', name: 'to', label: 'Album', value: 'new', options: [{ value: 'new', label: 'New album' }, ...albums.map((p) => ({ value: p.id, label: `${p.title || 'Untitled'} · ${dayText(p)}` }))] }] });
+  if (!r) return;
+  if (r.to === 'new') return sharePhotos(app, null, files);
+  handoff = { id: r.to, files }; // the album page picks these up once it's open (opening a page closes sheets)
+  app.go('#/album/' + encodeURIComponent(r.to));
+}
+let handoff = null;
+// Add files already in hand to an album (and its copies in your other circles, if you choose).
+async function addToAlbum(app, id, files) {
+  const here = app.path('album/' + id), p = await S.get(here).catch(() => null);
+  if (!p) return toast('That album isn\'t there any more.');
+  const r = await pickAndUpload(app, { title: p.title, withTitle: false, heading: 'Add to ' + (p.title || 'album'), circles: withCopies(await otherCircles(app), id).then((l) => l.filter((c) => c.doc)) }, null, files);
+  if (r) saveAsTheyFinish(r, id, [here, ...r.also.map((c) => albumIn(c, id))]);
 }
 
 const small = (m) => safeUrl(m.thumb || m.display || m.url);
@@ -196,11 +236,11 @@ function compose(batch, setListener, { title = '', withTitle = true, heading = '
 
 // Pick, and upload straight away while the person adds a title. Resolves with { title, caption, also, batch } once they
 // tap Share (or Add), without waiting for the uploads; saveAsTheyFinish() takes it from there.
-async function pickAndUpload(app, opts, kind = 'photos') {
+async function pickAndUpload(app, opts, kind = 'photos', files = null) {
   if (app.state.circle?.paused) { toast(pausedText(app.state.circle, app.isAdmin()), 9000); return null; }
   const folder = app.path('media');
-  const picked = kind ? await pickMedia(kind) : [];
-  if (kind && !picked.length) return null;
+  const picked = files || (kind ? await pickMedia(kind) : []);
+  if ((kind || files) && !picked.length) return null;
   const hub = { fn: null };
   const batch = startBatch(app, picked, () => hub.fn?.(), folder);
   const r = await compose(batch, (fn) => { hub.fn = fn; }, opts);
@@ -244,9 +284,9 @@ function saveAsTheyFinish({ batch, hub }, id, paths) {
   hub.fn();
 }
 
-async function sharePhotos(app, kind = null) {
+async function sharePhotos(app, kind = null, files = null) {
   const { cid, me } = app.state;
-  const r = await pickAndUpload(app, { heading: kind === 'videos' ? 'Add video' : '', circles: otherCircles(app) }, kind);
+  const r = await pickAndUpload(app, { heading: kind === 'videos' ? 'Add video' : '', circles: otherCircles(app) }, kind, files);
   if (!r) return;
   try {
     // The album is made right away and opens; photos appear in it as they finish uploading.
@@ -269,6 +309,8 @@ async function sharePhotos(app, kind = null) {
 
 function post(root, app, id) {
   const st = app.state;
+  if (handoff?.id === id) { const { files } = handoff; setTimeout(() => addToAlbum(app, id, files), 0); }
+  handoff = null;
   const here = app.path('album/' + id);
   let drawn = '', p = S.lastDoc(here), circles = [], gone = false; // circles: your other circles, each with its copy of this album (or none)
   const copies = () => circles.filter((c) => c.doc);

@@ -4,6 +4,7 @@ import { esc, icon, face, sheet, toast, listJoin, safeUrl, confirmBox, why, text
 import { monShort, dayNum, today, nextOccurrence } from './dates.js';
 import { TYPES, typeOf, editEvent, headline } from './events.js';
 import { inviteLink } from './manage.js';
+import * as photoShare from './photoshare.js';
 import { openBirthdays } from './birthdays.js';
 import { cropFile } from './crop.js';
 import { pushState, prepareKey, enablePush, turnOffPush, testPush } from './push.js';
@@ -103,7 +104,7 @@ export function mount(root, app) {
 
 
       <details class="block more-settings" ${moreOpen ? 'open' : ''}>
-        <summary>${icon('gear', 18)} <span>Settings</span><small>Check-in reminders, children's profiles, Face ID, text size</small></summary>
+        <summary>${icon('gear', 18)} <span>Settings</span><small>Check-in reminders, children's profiles, Face ID, Photos app, text size</small></summary>
       <section class="block">
         <div class="row-head"><h2>Check-in reminders</h2></div>
         <div class="card list">
@@ -138,6 +139,7 @@ export function mount(root, app) {
             <button class="btn sm ghost" data-act="${lockOn(st.uid) ? 'lock-off' : 'lock-on'}">${lockOn(st.uid) ? 'Turn off' : 'Turn on'}</button></div>` : ''}
         </div>
       </section>` : ''}
+      ${photoShare.rowHTML()}
       <section class="block">
         <div class="row-head"><h2>Text size</h2></div>
         <div class="card list"><div class="li"><span class="li-main"><span class="li-title">Text size on this phone</span><span class="li-sub">Makes words bigger across the app</span></span>
@@ -178,6 +180,7 @@ export function mount(root, app) {
       case 'invite': await inviteLink(app, b.dataset.id); break;
       case 'ics': downloadICS(root.querySelector('#jt').value || '21:00', app); break;
       case 'signout': await S.auth.signOut(); break;
+      case 'photoshare': await photoShare.open(); break;
       // Each of these goes straight to Face ID from the tap (iPhone requires that).
       case 'pk-setup': {
         try { await setupPasskey(st.uid, prep, `${me.name} · ${navigator.platform || 'phone'}`); toast(`${faceLabel()} sign-in is on for this phone.`); }

@@ -4,7 +4,7 @@
 // Firebase traffic (messages, photos, sign-in) is never touched here; only Firebase's code files are saved.
 const CACHE = 'our-circle-shell';
 const SHELL = ['./index.html', './start.js', './apple-tokens.css', './app.css', './app.js', './config.js', './store.js', './ui.js', './themes.js', './dates.js',
-  './events.js', './crop.js', './lock.js', './push.js', './photos.js', './jkey.js', './plans.js', './admin.js', './calendar.js', './circles.js', './hub.js', './familymap.js', './yearvideo.js', './birthdays.js', './chats.js', './album.js', './journal.js', './me.js', './manage.js', './demo-seed.js',
+  './events.js', './crop.js', './lock.js', './push.js', './photos.js', './jkey.js', './plans.js', './admin.js', './calendar.js', './circles.js', './hub.js', './familymap.js', './yearvideo.js', './birthdays.js', './chats.js', './album.js', './journal.js', './me.js', './photoshare.js', './manage.js', './demo-seed.js',
   './manifest.webmanifest', './oc-icon-192.png'];
 
 // Firebase's own code (about 700 KB) is kept here too. Its address includes its version number, so a saved copy
@@ -39,10 +39,24 @@ async function refreshAll() {
 
 self.addEventListener('install', (e) => { e.waitUntil(Promise.all([refreshAll(), keepLib()]).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => ![CACHE, LIB, 'oc-badge', 'oc-yr-music'].includes(k)).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => ![CACHE, LIB, 'oc-badge', 'oc-yr-music', 'oc-share-in'].includes(k)).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
+  // Photos shared in from another app (Android: Share → Our Circle). Kept here for the app to pick up, then the app
+  // opens to choose an album (album.js, receiveShared).
+  if (e.request.method === 'POST' && u.origin === location.origin && u.pathname.endsWith('/share-in')) {
+    e.respondWith((async () => {
+      try {
+        const form = await e.request.formData(), c = await caches.open('oc-share-in');
+        await Promise.all((await c.keys()).map((k) => c.delete(k)));
+        const files = form.getAll('media').filter((f) => f && typeof f !== 'string' && f.size);
+        await Promise.all(files.map((f, i) => c.put(`./__share/${i}`, new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name || 'photo'), 'x-modified': String(f.lastModified || '') } }))));
+      } catch (err) { console.warn(err); }
+      return Response.redirect(new URL('./#/album/~shared', self.registration.scope).href, 303);
+    })());
+    return;
+  }
   if (e.request.method === 'GET' && e.request.url.startsWith(FB)) { // Firebase's code: the saved copy, else fetch and save it
     e.respondWith(caches.open(LIB).then(async (c) => (await c.match(e.request.url)) || fetch(e.request).then((r) => { if (r.ok) c.put(e.request.url, r.clone()); return r; })));
     return;

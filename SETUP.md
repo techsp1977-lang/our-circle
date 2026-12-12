@@ -318,3 +318,68 @@ If Our Circle ever moves to another web address, add it to the list in the first
 
 This doesn't change who can see any photo or song. It only lets Our Circle's own pages use the files a person can
 already open.
+
+
+## Add from the Photos app (one-time setup)
+
+**Android** needs nothing: once Our Circle is on the Home Screen, it's in the Share menu of Photos and Gallery.
+People pick an album (or make a new one) and the photos upload like ones picked in the app.
+
+**iPhone** doesn't let web apps into the Share menu, so it uses an Apple Shortcut, "Add to Our Circle". The
+shortcut sends each photo to a server function, `shareIn`, with the person's own key (from **My page → Settings →
+Photos app**). The function runs as its own account, `sharein-fn`, which can only use the database and add files
+to the photo storage.
+
+### 1. The server account (2 min)
+In Cloud Shell (**https://console.cloud.google.com/?project=our-circle-3da6a&cloudshell=true**):
+
+```bash
+gcloud config set project our-circle-3da6a
+gcloud iam service-accounts create sharein-fn --display-name="Our Circle add from Photos" || true
+echo "Waiting a minute for Google to finish creating the account..."; sleep 60
+gcloud projects add-iam-policy-binding our-circle-3da6a --member="serviceAccount:sharein-fn@our-circle-3da6a.iam.gserviceaccount.com" --role="roles/datastore.user" --condition=None --format=none
+gcloud storage buckets add-iam-policy-binding gs://our-circle-3da6a.firebasestorage.app --member="serviceAccount:sharein-fn@our-circle-3da6a.iam.gserviceaccount.com" --role="roles/storage.objectCreator" --format=none
+gcloud projects get-iam-policy our-circle-3da6a --flatten="bindings[].members" --filter="bindings.members:sharein-fn@" --format="value(bindings.role)"
+```
+
+The last line should print `roles/datastore.user`. Then deploy the two functions:
+`npx firebase-tools deploy --only functions:shareKey,functions:shareIn --project our-circle-3da6a`
+
+### 2. Make the shortcut (10 min, on an iPhone, once)
+1. On **My page → Settings → Photos app**, tap **Set up**, then **Copy** your key.
+2. Open the **Shortcuts** app, tap **+**. Name it **Add to Our Circle** (tap the name at the top).
+3. Tap the **ⓘ** button at the bottom and turn on **Show in Share Sheet**. Tap **Done**.
+4. At the top it says "Receive **Any** input from **Share Sheet**". Tap **Any**, choose only **Images** and
+   **Media**. Tap "If there's no input" and pick **Stop and Respond**.
+5. Add these actions in order (search for each name in the bar at the bottom):
+   - **Text**. Paste your key into it.
+   - **Get Contents of URL**. URL: `https://us-central1-our-circle-3da6a.cloudfunctions.net/shareIn`. Tap the
+     arrow: Method **POST**, Request Body **Form**. Add a **Text** field: key `key`, value: the **Text** magic
+     variable (tap the value, then **Select Variable**, then the Text action).
+   - **Split Text**. Split **Contents of URL** by **New Lines**.
+   - **Choose from List**. List: **Split Text**. Prompt: `Which album?`
+   - **If**. **Chosen Item** **begins with** `New album`.
+     - Inside the If: **Ask for Input**, Text, prompt `Album name (or leave blank)`, then **Set Variable**
+       named `Name` to **Provided Input**.
+     - After **Otherwise**: **Set Variable** `Name` to **Chosen Item** (it's ignored for an album that exists).
+   - **Repeat with Each** item in **Shortcut Input**. Inside it:
+     - **Get Contents of URL**: the same URL, Method **POST**, Request Body **Form**, with four fields:
+       `key` (Text) = **Text**, `album` (Text) = **Chosen Item**, `name` (Text) = **Name**,
+       `file` (**File**) = **Repeat Item**.
+     - **If** **Contents of URL** **does not contain** `Added` → **Show Alert** with **Contents of URL**.
+   - After the Repeat: **Show Notification** `Added to Our Circle`.
+6. Back at the Text action with your key, long-press it, tap **Add to Import Questions** (or open the ⓘ panel →
+   Setup → Import Questions → **Add**, and pick the Text action). Question: `Paste your Our Circle key (My page →
+   Settings → Photos app)`. That way each person is asked for their own key when they add it.
+7. Try it: in Photos, select a photo, tap **Share**, **Add to Our Circle**, pick an album.
+8. Share it: in Shortcuts, long-press the shortcut → **Share** → **Copy iCloud Link**. Send that link to Claude to
+   put in the app (`SHORTCUT_URL` in `photoshare.js`). The link holds no key, so it's safe to share.
+
+Until the link is in the app, only the app's owner sees the iPhone setup on My page; everyone with an iPhone sees
+it once it's there.
+
+**Turning it off:** My page → Settings → Photos app → **Set up** → **Turn off** stops that person's key on every
+phone. Setting it up again gives a new key (paste it into the shortcut: open Shortcuts, tap ⋯ on the shortcut, and
+replace the key in the Text action).
+
+Videos over 30 MB can't go through the shortcut (a server limit); it says so and they can be added in the app.

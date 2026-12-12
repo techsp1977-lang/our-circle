@@ -1189,3 +1189,10 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .yr .yr-skip[hidden], .yr .yr-skip:not(:has(button:not([hidden]))) { display: none; }
 .yr .yr-skip .btn { flex: 1 1 0; max-width: none; }
 .yr-songbtn[hidden] { display: none; }
+
+/* Numbered steps in a sheet (Add from your Photos app) */
+.steps { margin: 4px 0 12px; padding-left: 1.4em; display: grid; gap: 12px; color: var(--label); }
+.steps li { padding-left: 4px; }
+.steps li::marker { color: var(--label-secondary); font-weight: 600; }
+.key-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.key-box { flex: 1; min-width: 0; font: 13px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--separator); background: var(--fill, rgba(120,120,128,.08)); color: var(--label); }
