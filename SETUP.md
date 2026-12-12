@@ -299,17 +299,22 @@ Edit or replace files in the GitHub repository. Changes are published to the app
 
 The `tests` folder checks those rules on a computer before you publish them. With Node and Java installed, open that folder in a terminal and run `npm install`, then `npm test`. Every line should be a ✔. The tests run a copy of Firebase on the computer and never touch your real family data.
 
-## Year in review video: one-time photo setting (2 min)
+## Year in review video: one-time photo and song setting (2 min)
 
-The Year in review video (☰ menu, or the Album page) plays without this. To **save** the video, the photo storage
-has to allow Our Circle's own web address to read the pictures into a video. In Cloud Shell (from `~/our-circle`):
+The Year in review video (☰ menu, or the Album page) plays without this. The photo storage has to allow Our
+Circle's own web addresses to read files into the video, for three things: **saving** the video, playing **songs
+added for the family**, and reading the dates of photos shared before each photo's date was saved (so they land in
+the right month). In Cloud Shell (open console.cloud.google.com, pick the project, click the `>_` icon at the top):
 
 ```bash
-printf '[{"origin":["https://our-circle-3da6a.web.app","https://our-circle-3da6a.firebaseapp.com"],"method":["GET"],"maxAgeSeconds":3600}]' > cors.json
+printf '[{"origin":["https://ourcircle.spencerproctor.com","https://our-circle-3da6a.web.app","https://our-circle-3da6a.firebaseapp.com"],"method":["GET"],"maxAgeSeconds":3600}]' > cors.json
 ```
 
 ```bash
 gcloud storage buckets update gs://our-circle-3da6a.firebasestorage.app --cors-file=cors.json
 ```
 
-This doesn't change who can see any photo. It only lets Our Circle's own pages draw the photos a person can already open into a video.
+If Our Circle ever moves to another web address, add it to the list in the first line and run both again.
+
+This doesn't change who can see any photo or song. It only lets Our Circle's own pages use the files a person can
+already open.
