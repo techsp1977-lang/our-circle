@@ -924,6 +924,10 @@ body:has(.yr-wrap) .sheet-wrap { z-index: 400; }
 body:has(.yr-wrap) #toast { z-index: 410; }
 .suno-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
 .suno-btns .btn { flex: 1 1 auto; }
+.suno-btns [hidden] { display: none; }
+.suno-alt { margin: 4px 0 10px; }
+.suno-alt summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--tint-text, var(--tint)); }
+.suno-alt .hint { margin: 0 0 8px; }
 .yr-fullbar { position: fixed; top: calc(env(safe-area-inset-top) + 12px); right: calc(env(safe-area-inset-right) + 12px); z-index: 6; display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .25s ease-out; }
 .yr-fullbar.on { opacity: 1; pointer-events: auto; }
 .yr-fullbar button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; justify-content: center; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(30, 30, 32, 0.72); color: #fff; font: 600 15px -apple-system, system-ui, sans-serif; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
