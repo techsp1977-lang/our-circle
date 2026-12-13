@@ -148,7 +148,7 @@ export const shareIn = onRequest({ region: 'us-central1', maxInstances: 5, concu
     const { fields, files } = await readForm(req);
     const key = String(fields.key || '').trim();
     const k = /^oc_[\w-]{20,64}$/.test(key) ? await keys().doc(hash(key)).get() : null;
-    if (!k?.exists) return say(res, 403, 'This shortcut isn\'t connected to Our Circle. In Our Circle, open My page, tap "Share from Photos", and set it up again.');
+    if (!k?.exists) return say(res, 403, 'This shortcut isn\'t connected to Our Circle. In Our Circle, open My page → Settings → Photos app, tap Set up, and paste your key into the shortcut again.');
     const uid = k.data().uid, list = await choices(uid);
     if (!list.length) return say(res, 403, 'You\'re not in a family circle in Our Circle yet.');
     const file = files.find((f) => f.data.length);
