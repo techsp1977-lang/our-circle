@@ -4,7 +4,7 @@
 // milestone anniversaries, each really big one in words) and its albums (every photo shown whole), then everyone's faces. It plays on screen;
 // "Save video" records it into a real video file to keep or share. Optional soft music is generated here too.
 import * as S from './store.js';
-import { icon, toast, safeUrl, mediaKind, esc } from './ui.js';
+import { icon, toast, safeUrl, mediaKind, esc, sheet } from './ui.js';
 import { theme } from './themes.js';
 import { takenAt } from './photos.js';
 
@@ -201,6 +201,31 @@ function plan(app, year, data, target, mix = 0, avoid = null) {
   slides.push({ kind: 'outro', dur: outroDur, next: year + 1, motto: c.motto || '', people: data.people });
   let t = 0; slides.forEach((s) => { s.start = t; t += s.dur; });
   return { slides, total: t, picked: buckets.flatMap((x) => x.pick.map((p) => p.url)), all: buckets.flatMap((x) => x.list.map((p) => p.url)) };
+}
+
+// ───────── a song from Suno ─────────
+// Suno has no way for other apps to make a song, so this writes a short description of the year for the family to
+// paste into Suno themselves. The finished song comes back in through "Add a song for the family".
+const SUNO_URL = 'https://suno.com/create';
+const SUNO_MOODS = [['upbeat pop', 'Upbeat pop'], ['warm acoustic', 'Warm acoustic'], ['country', 'Country'], ['feel-good rock', 'Rock anthem'],
+  ['gentle piano ballad', 'Gentle piano ballad'], ['folk singalong', 'Folk singalong']];
+function sunoText(app, year, data, mood) {
+  const c = app.state.circle || {}, name = c.name || 'our family';
+  const firsts = [...new Set(data.people.map((m) => String(m.name || '').split(' ')[0]).filter(Boolean))].slice(0, 10);
+  const said = (d) => {
+    const b = d.big, e = b?.eyebrow || '';
+    if (!b) return String(d.title || '').replace(/\s*·\s*/g, ', ');
+    return e === 'Welcome to the family' ? `welcoming ${b.head} to the family` : e === 'Graduated' ? `${b.head} graduated`
+      : e === 'Just married' ? `${b.head} got married` : e === 'Called to serve' ? `${b.head} left on a mission` : e === 'Baptized' ? `${b.head} was baptized`
+      : b.sub ? `${b.sub}, ${b.head}` : b.head;
+  };
+  const moments = [...data.days.filter((d) => d.big), ...data.days.filter((d) => !d.big)].map(said).filter(Boolean);
+  const trips = data.albums.map((a) => a.title).filter((t) => t && !/^album$/i.test(t));
+  const parts = [...new Set([...moments.slice(0, 6), ...trips.slice(0, 4)])].slice(0, 8);
+  return [`${/^[aeiou]/i.test(mood) ? 'An' : 'A'} ${mood} family song looking back on ${year} for ${name}, with a catchy chorus everyone can sing${c.motto ? ` about "${c.motto}"` : ''}.`,
+    firsts.length ? `The family: ${join(firsts)}.` : '',
+    parts.length ? `Moments to sing about: ${parts.join('; ')}.` : '',
+    'Warm, happy and grateful to be together.'].filter(Boolean).join(' ');
 }
 
 // ───────── pictures (loaded so the video can be recorded) ─────────
@@ -778,6 +803,7 @@ export async function openYearVideo(app) {
       <button type="button" class="yr-songbtn" data-mix>${icon('refresh', 15)} <span>Make a new mix</span></button>
       <label class="yr-songbtn" for="yr-song">♪ <span>Add a song for the family</span><input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" id="yr-song" class="sr"></label>
       <button type="button" class="yr-songbtn" data-unsong hidden>Remove song</button>
+      <button type="button" class="yr-songbtn" data-suno>✦ <span>Write a song with Suno</span></button>
     </div>
     <div class="yr-stage"><canvas aria-label="Year in review video"></canvas><p class="yr-status" aria-live="polite"></p></div>
     <div class="yr-actions">
@@ -1014,6 +1040,28 @@ export async function openYearVideo(app) {
       const same = show.slides.map((x) => x.url || x.bgUrl || '').join('|') === before;
       status.textContent = (same ? `Every photo from ${year} already fits in this video, so a new mix looks the same. Pick a longer video or share more albums for more variety. ` : 'New mix: photos you haven\'t seen in a mix yet come first. ') + status.textContent;
     });
+  });
+  wrap.querySelector('[data-suno]').addEventListener('click', async () => {
+    if (recording) return;
+    if (!years_.has(year)) years_.set(year, await gather(app, year));
+    const data = years_.get(year);
+    let edited = false;
+    const r = await sheet({ title: 'Write a song with Suno', submit: 'Copy and open Suno', cancel: 'Not now',
+      intro: `Suno makes a song with words and music from a short description. Here's one written from your ${year}. Change anything you like.`,
+      fields: [{ name: 'mood', label: 'Kind of song', type: 'select', value: SUNO_MOODS[0][0], options: SUNO_MOODS.map(([value, label]) => ({ value, label })) },
+        { name: 'text', label: 'Description for Suno', type: 'textarea', rows: 8, value: sunoText(app, year, data, SUNO_MOODS[0][0]), required: true,
+          hint: 'Suno is a separate app with its own account. The names and moments here go to Suno when you paste them.' }],
+      onOpen: (form) => {
+        const ta = form.elements.text;
+        ta.addEventListener('input', () => { edited = true; });
+        form.elements.mood.addEventListener('change', (e) => { if (!edited) ta.value = sunoText(app, year, data, e.target.value); });
+        // Copy and open in the tap itself: phones only allow both straight from a tap.
+        form.addEventListener('submit', () => {
+          navigator.clipboard?.writeText(ta.value.trim()).catch(() => {});
+          window.open(SUNO_URL, '_blank', 'noopener');
+        });
+      } });
+    if (r) toast('Copied. In Suno, paste it into the song description and tap Create. When the song is done, download it, then tap Add a song for the family here.', 12000);
   });
   wrap.querySelector('#yr-year').addEventListener('change', (e) => { year = Number(e.target.value); avoid = mix ? seenGet() : null; prepare(); });
   // Picking a style plays a few seconds of it, so it can be heard before the video starts.
