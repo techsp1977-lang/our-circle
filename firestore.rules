@@ -198,7 +198,9 @@ service cloud.firestore {
           && request.resource.data.title is string && request.resource.data.title.size() <= 80
           && request.resource.data.url is string && request.resource.data.path is string
           && request.resource.data.path.matches('circles/' + cid + '/media/.+');
-        allow update: if false;
+        // Anyone in the family can match the year video to a song: only the song's tap times change.
+        allow update: if isMember(cid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['marks'])
+          && request.resource.data.marks is map && request.resource.data.marks.size() <= 20;
         allow delete: if isMember(cid) && (resource.data.by == me(cid) || isAdmin(cid));
       }
 

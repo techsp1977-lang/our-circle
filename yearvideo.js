@@ -7,6 +7,7 @@ import * as S from './store.js';
 import { icon, toast, safeUrl, mediaKind, esc } from './ui.js';
 import { theme } from './themes.js';
 import { takenAt } from './photos.js';
+import { fitToSong, marksFor, keepMarks, openSync } from './songsync.js';
 
 let W = 1920, H = 1080, U = 1, WIDE = true; // the video's shape: wide for a TV (default) or tall for a phone
 // The saved video is 1920×1080 or 1080×1920; full screen uses the screen's own shape (see openYearVideo).
@@ -131,7 +132,7 @@ function albumFor(day, albums, used) {
 // the same photos, so what plays is exactly what gets saved. avoid: photos already shown in earlier mixes, which
 // a new mix uses only when a month has run out of fresh ones, so each mix works through more of the album.
 const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-function plan(app, year, data, target, mix = 0, avoid = null) {
+function plan(app, year, data, target, mix = 0, avoid = null, surplus = 1) {
   const rand = mix ? rng(mix * 7919) : null;
   const c = app.state.circle || {};
   const photosTotal = data.albums.reduce((a, x) => a + x.photos.length, 0);
@@ -153,7 +154,8 @@ function plan(app, year, data, target, mix = 0, avoid = null) {
   // video), slower only when there aren't enough photos to fill the time.
   const budget = Math.max(0, target - fixed), pace = target >= 300 ? 1.9 : target >= 180 ? 1.7 : 1.5;
   const perPhoto = photosTotal * pace > budget ? pace : Math.min(3.2, Math.max(pace, budget / Math.max(1, photosTotal)));
-  const room = Math.max(Math.min(photosTotal, monthCount), Math.floor(budget / perPhoto));
+  // surplus: more photos than the time needs, for a video matched to a song (fitToSong drops the extras).
+  const room = Math.min(photosTotal, Math.max(Math.min(photosTotal, monthCount), Math.floor((budget * surplus) / perPhoto)));
   // Every month gets the same number of photos (whichever albums they're in), and each big day's own album a
   // little extra on top. A month with fewer photos than its share shows them all, and the rest goes to the others.
   const monthOf = (t) => new Date(t).getMonth();
@@ -778,6 +780,7 @@ export async function openYearVideo(app) {
       <button type="button" class="yr-songbtn" data-mix>${icon('refresh', 15)} <span>Make a new mix</span></button>
       <label class="yr-songbtn" for="yr-song">♪ <span>Add a song for the family</span><input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" id="yr-song" class="sr"></label>
       <button type="button" class="yr-songbtn" data-unsong hidden>Remove song</button>
+      <button type="button" class="yr-songbtn" data-sync hidden>♪ <span>Match video to song</span></button>
       <button type="button" class="yr-songbtn" data-suno>✦ <span>Write a song with Suno</span></button>
     </div>
     <div class="yr-stage"><canvas aria-label="Year in review video"></canvas><p class="yr-status" aria-live="polite"></p></div>
@@ -828,7 +831,12 @@ export async function openYearVideo(app) {
     await Promise.race([Promise.all(['600 100px "Cormorant Garamond"', '500 100px "Cormorant Garamond"'].map((x) => document.fonts?.load(x))), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
     if (!years_.has(year)) years_.set(year, await gather(app, year));
     const data = years_.get(year);
-    show = plan(app, year, data, length, mix, avoid);
+    // Matched to the song: the video runs as long as the song, with each big day on its tap.
+    const mk = matched();
+    let target = length;
+    if (mk) target = (await decodeSong().catch(() => null))?.duration || mk.dur || length;
+    syncLook(mk);
+    show = plan(app, year, data, target, mix, avoid, mk ? 1.4 : 1);
     const urls = [...new Set([...show.slides.filter((s) => s.kind === 'photo').map((s) => s.url), ...show.slides.map((s) => s.bgUrl).filter(Boolean), ...Object.values(st.members).map((m) => m.photo && safeUrl(m.photo)).filter(Boolean)])].filter((u) => !env.imgs.has(u));
     let done = 0;
     await Promise.all(urls.map(async (u) => { const img = await loadImg(u, env); if (img) env.imgs.set(u, img); status.textContent = `Getting photos ready… ${++done} of ${urls.length}`; }));
@@ -843,12 +851,14 @@ export async function openYearVideo(app) {
       else out.push(x);
       return out;
     }, []);
+    let thin = [];
+    if (mk) { show.slides = fitToSong(show.slides, mk.at, target); thin = show.slides.thin; }
     direct(show.slides, mix, still);
     let at = 0; show.slides.forEach((x) => { x.start = at; at += x.dur; }); show.total = at;
-    const mins = Math.floor(show.total / 60), secs = Math.round(show.total % 60);
+    const whole = Math.round(show.total), mins = Math.floor(whole / 60), secs = whole % 60;
     const runs = `${mins ? mins + ' min ' : ''}${secs ? secs + ' sec' : ''}`.trim();
     status.textContent = !(data.albums.length || data.days.length) ? `Nothing from ${year} yet. Share albums and add big days, and they'll show up here.`
-      : show.total < length - 20 ? `${runs}. That's everything from ${year} so far; add more albums for a longer video.` : runs;
+      : mk ? `${runs}, matched to the song.${thin.length ? ` Add photos from ${join(thin)} to fill the song there.` : ''}` : show.total < length - 20 ? `${runs}. That's everything from ${year} so far; add more albums for a longer video.` : runs;
     playBtn.disabled = false; saveBtn.disabled = env.tainted;
     buttons();
     frame(Math.min(2, show.total - 0.01)); // show the title, not a blank screen, until Play
@@ -1016,6 +1026,34 @@ export async function openYearVideo(app) {
       status.textContent = (same ? `Every photo from ${year} already fits in this video, so a new mix looks the same. Pick a longer video or share more albums for more variety. ` : 'New mix: photos you haven\'t seen in a mix yet come first. ') + status.textContent;
     });
   });
+  // ───── matching the video to the song ─────
+  const songId = () => (style === 'own' ? (song ? 'own:' + song.name : '') : /^fam:/.test(style) ? style.slice(4) : '');
+  const matched = () => (isSong() ? marksFor(cur(), songId(), year) : null);
+  // The button shows when a song is picked; while matched, the video's length comes from the song.
+  const syncLook = (mk) => {
+    const b = wrap.querySelector('[data-sync]'); if (!b) return;
+    b.hidden = !isSong();
+    b.querySelector('span').textContent = mk ? 'Matched to the song ✓ · Redo' : 'Match video to song';
+    wrap.querySelector('.yr-seg[aria-label="Length"]')?.classList.toggle('off', !!mk);
+  };
+  wrap.querySelector('[data-sync]').addEventListener('click', async () => {
+    if (recording) return;
+    pause(); cancelAnimationFrame(raf); stopMusic?.(); stopMusic = null;
+    const sg = cur(), id = songId(); if (!sg || !id) return;
+    try { await decodeSong(); } catch (e) { toast("That song didn't load. Check your connection and try again.", 5000); return; }
+    if (!years_.has(year)) years_.set(year, await gather(app, year));
+    const moments = years_.get(year).days;
+    if (!moments.length) { toast(`There are no big days in ${year} to match yet. Add birthdays, trips and other dates on the calendar first.`, 7000); return; }
+    const m = await openSync(wrap.querySelector('.yr'), { title: sg.title || sg.name || 'your song', data: sg.data, type: sg.type, moments, year });
+    if (!m) return;
+    keepMarks(id, year, m);
+    if (/^fam:/.test(style)) {
+      sg.marks = { ...(sg.marks || {}), [year]: m };
+      S.update(app.path(`songs/${id}`), { marks: sg.marks }).catch(() => toast('Matched on this phone. It will reach the rest of the family after the next update.', 6000));
+    }
+    setMade(null); await prepare();
+    toast('The video now follows the song.');
+  });
   // Lyrics follow the 5-minute video (the current mix), so each big day is sung near when it shows.
   wrap.querySelector('[data-suno]').addEventListener('click', async () => {
     if (recording) return;
@@ -1037,6 +1075,7 @@ export async function openYearVideo(app) {
     musicSel.innerHTML = opts.map(([k, l]) => `<option value="${k}" ${k === style ? 'selected' : ''}>${esc(l)}</option>`).join('');
     const sg = cur();
     removeBtn.hidden = !(/^fam:/.test(style) && sg && (sg.by === st.me || app.isAdmin()));
+    syncLook(matched());
   };
   const audio = () => { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); return ac; };
   const decodeSong = async () => {
@@ -1058,7 +1097,9 @@ export async function openYearVideo(app) {
   };
   // Picking a style plays a few seconds of it, so it can be heard before the video starts.
   musicSel.addEventListener('change', () => {
-    style = musicSel.value; keep('oc-yr-music', style); setMade(null); fillMusic(); preview();
+    const was = !!matched();
+    style = musicSel.value; keep('oc-yr-music', style); setMade(null); fillMusic();
+    if (was || matched()) prepare().then(preview); else preview();
   });
   // The song picker opens from a real tap on the button (a label for the file input): iPhones only allow that.
   songInput.addEventListener('click', () => { audio(); songInput.value = ''; });

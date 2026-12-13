@@ -1201,3 +1201,26 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .steps li::marker { color: var(--label-secondary); font-weight: 600; }
 .key-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .key-box { flex: 1; min-width: 0; font: 13px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--separator); background: var(--fill, rgba(120,120,128,.08)); color: var(--label); }
+
+/* Match the video to a song: the tap-along screen over the year video. */
+.yr-seg.off { opacity: .4; pointer-events: none; }
+.yr-sync { position: fixed; inset: 0; z-index: 350; background: #000; color: #fff; display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+  padding: calc(env(safe-area-inset-top) + 10px) max(14px, calc((100% - 520px) / 2)) calc(env(safe-area-inset-bottom) + 14px); }
+.yr-sync [hidden] { display: none; }
+.yr-sync h2 { margin: 4px 0 0; font-size: var(--text-title3, 20px); font-weight: 700; }
+.yr-sync-help { margin: 0; color: rgba(255, 255, 255, 0.78); font-size: var(--text-footnote); }
+.yr-sync-card { display: grid; gap: 6px; padding: 18px 16px; border-radius: 20px; background: rgba(255, 255, 255, 0.1); text-align: center; }
+.yr-sync-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.6); }
+.yr-sync-moment { font-size: 24px; font-weight: 700; line-height: 1.2; }
+.yr-sync-now { min-height: 120px; border: 0; border-radius: 26px; background: var(--tint); color: #fff; font: 700 30px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; cursor: pointer; transition: transform 120ms ease, opacity 200ms ease; touch-action: manipulation; }
+.yr-sync-now:active { transform: scale(.97); }
+.yr-sync-now:disabled { opacity: .35; }
+.yr-sync-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+.yr-sync-time { font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.8); font-size: var(--text-footnote); min-width: 84px; text-align: center; }
+.yr-sync-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.yr-sync-list li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 12px; color: rgba(255, 255, 255, 0.72); font-size: var(--text-footnote); }
+.yr-sync-list li.on { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.yr-sync-list b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.yr-sync [data-save]:not(:disabled) { background: var(--tint); color: #fff; }
+.yr-sync button:disabled { opacity: .4; }
+@media (prefers-reduced-motion: reduce) { .yr-sync-now { transition: none; } }

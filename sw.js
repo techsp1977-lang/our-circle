@@ -4,7 +4,7 @@
 // Firebase traffic (messages, photos, sign-in) is never touched here; only Firebase's code files are saved.
 const CACHE = 'our-circle-shell';
 const SHELL = ['./index.html', './start.js', './apple-tokens.css', './app.css', './app.js', './config.js', './store.js', './ui.js', './themes.js', './dates.js',
-  './events.js', './crop.js', './lock.js', './push.js', './photos.js', './jkey.js', './plans.js', './admin.js', './calendar.js', './circles.js', './hub.js', './familymap.js', './yearvideo.js', './birthdays.js', './chats.js', './album.js', './journal.js', './me.js', './photoshare.js', './suno.js', './manage.js', './demo-seed.js',
+  './events.js', './crop.js', './lock.js', './push.js', './photos.js', './jkey.js', './plans.js', './admin.js', './calendar.js', './circles.js', './hub.js', './familymap.js', './yearvideo.js', './birthdays.js', './chats.js', './album.js', './journal.js', './me.js', './photoshare.js', './suno.js', './songsync.js', './manage.js', './demo-seed.js',
   './manifest.webmanifest', './oc-icon-192.png'];
 
 // Firebase's own code (about 700 KB) is kept here too. Its address includes its version number, so a saved copy
