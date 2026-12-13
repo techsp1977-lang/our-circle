@@ -128,9 +128,10 @@ function albumFor(day, albums, used) {
 // Month by month: the big moments are announced in words where they happened in the year, each followed by
 // its album when there is one, and the other albums and days fill in around them.
 // "Make a new mix" gives each video a different number; 0 is the standard mix. The same number always picks
-// the same photos, so what plays is exactly what gets saved.
+// the same photos, so what plays is exactly what gets saved. avoid: photos already shown in earlier mixes, which
+// a new mix uses only when a month has run out of fresh ones, so each mix works through more of the album.
 const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-function plan(app, year, data, target, mix = 0) {
+function plan(app, year, data, target, mix = 0, avoid = null) {
   const rand = mix ? rng(mix * 7919) : null;
   const c = app.state.circle || {};
   const photosTotal = data.albums.reduce((a, x) => a + x.photos.length, 0);
@@ -174,7 +175,7 @@ function plan(app, year, data, target, mix = 0) {
   // Which ones: the standard mix spreads them evenly through the month; a new mix picks a different set. Either
   // way they play in the order they were taken.
   const choose = (list, n) => n >= list.length ? list : rand
-    ? list.map((p, i) => [rand(), i]).sort((x, y) => x[0] - y[0]).slice(0, n).sort((x, y) => x[1] - y[1]).map(([, i]) => list[i])
+    ? list.map((p, i) => [(avoid?.has(p.url) ? 1 : 0) + rand(), i]).sort((x, y) => x[0] - y[0]).slice(0, n).sort((x, y) => x[1] - y[1]).map(([, i]) => list[i])
     : Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / n)]);
   buckets.forEach((x) => { x.pick = choose(x.list, x.n); if (x.day) x.day.pics = x.pick; });
   // Month by month, everything in the order it happened: the photos by when each was taken, with the big days
@@ -199,7 +200,7 @@ function plan(app, year, data, target, mix = 0) {
   });
   slides.push({ kind: 'outro', dur: outroDur, next: year + 1, motto: c.motto || '', people: data.people });
   let t = 0; slides.forEach((s) => { s.start = t; t += s.dur; });
-  return { slides, total: t };
+  return { slides, total: t, picked: buckets.flatMap((x) => x.pick.map((p) => p.url)), all: buckets.flatMap((x) => x.list.map((p) => p.url)) };
 }
 
 // ───────── pictures (loaded so the video can be recorded) ─────────
@@ -807,6 +808,11 @@ export async function openYearVideo(app) {
   const overBtn = wrap.querySelector('[data-over]');
   let show = null, raf = 0, ac = null, recording = null, alive = true, nowT = 0;
   let playing = false, paused = false, t0 = 0, tick = () => {};
+  // Photos shown in earlier mixes, per circle and year, remembered on this phone so the next mix (today or
+  // another day) starts with ones not seen yet. avoid: the list as it was when this mix was made.
+  const seenKey = () => `oc-yr-seen:${st.cid}:${year}`;
+  const seenGet = () => { try { return new Set(JSON.parse(localStorage.getItem(seenKey()) || '[]')); } catch (e) { return new Set(); } };
+  let avoid = null;
   let mix = 0, made = null; // made: the finished video file for the current settings, kept so it can be saved several ways // playing: started and not finished; paused: on hold
   const env = { tint, imgs: new Map(), still, clock: 0, tainted: false };
   const years_ = new Map(); // what happened, per year (fetched once)
@@ -821,7 +827,7 @@ export async function openYearVideo(app) {
     await Promise.race([Promise.all(['600 100px "Cormorant Garamond"', '500 100px "Cormorant Garamond"'].map((x) => document.fonts?.load(x))), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
     if (!years_.has(year)) years_.set(year, await gather(app, year));
     const data = years_.get(year);
-    show = plan(app, year, data, length, mix);
+    show = plan(app, year, data, length, mix, avoid);
     const urls = [...new Set([...show.slides.filter((s) => s.kind === 'photo').map((s) => s.url), ...show.slides.map((s) => s.bgUrl).filter(Boolean), ...Object.values(st.members).map((m) => m.photo && safeUrl(m.photo)).filter(Boolean)])].filter((u) => !env.imgs.has(u));
     let done = 0;
     await Promise.all(urls.map(async (u) => { const img = await loadImg(u, env); if (img) env.imgs.set(u, img); status.textContent = `Getting photos ready… ${++done} of ${urls.length}`; }));
@@ -994,14 +1000,22 @@ export async function openYearVideo(app) {
   wrap.querySelector('[data-mix]').addEventListener('click', () => {
     if (recording) return;
     const before = (show?.slides || []).map((x) => x.url || x.bgUrl || '').join('|');
+    // Count this mix's photos as seen. Once every photo of the year has had a turn, start the round again
+    // (still skipping the ones just shown).
+    const seen = seenGet(), now = show?.picked || [];
+    now.forEach((u) => seen.add(u));
+    const fresh = (show?.all || []).filter((u) => !seen.has(u)).length;
+    const next = fresh ? seen : new Set(now);
+    keep(seenKey(), JSON.stringify([...next].slice(-3000)));
+    avoid = next;
     mix = (mix + 1) % 1000 || 1;
     prepare().then(() => {
       if (!alive) return;
       const same = show.slides.map((x) => x.url || x.bgUrl || '').join('|') === before;
-      status.textContent = (same ? `Every photo from ${year} already fits in this video, so a new mix looks the same. Pick a longer video or share more albums for more variety. ` : 'New mix: different photos from each album. ') + status.textContent;
+      status.textContent = (same ? `Every photo from ${year} already fits in this video, so a new mix looks the same. Pick a longer video or share more albums for more variety. ` : 'New mix: photos you haven\'t seen in a mix yet come first. ') + status.textContent;
     });
   });
-  wrap.querySelector('#yr-year').addEventListener('change', (e) => { year = Number(e.target.value); prepare(); });
+  wrap.querySelector('#yr-year').addEventListener('change', (e) => { year = Number(e.target.value); avoid = mix ? seenGet() : null; prepare(); });
   // Picking a style plays a few seconds of it, so it can be heard before the video starts.
   const musicSel = wrap.querySelector('#yr-music'), songInput = wrap.querySelector('#yr-song');
   const songBtn = wrap.querySelector('label.yr-songbtn'), removeBtn = wrap.querySelector('[data-unsong]');
