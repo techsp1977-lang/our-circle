@@ -152,7 +152,8 @@ export const shareIn = onRequest({ region: 'us-central1', maxInstances: 5, concu
     const uid = k.data().uid, list = await choices(uid);
     if (!list.length) return say(res, 403, 'You\'re not in a family circle in Our Circle yet.');
     const file = files.find((f) => f.data.length);
-    if (!fields.album || !file) return say(res, 200, list.map((c) => c.line).join('\n'));
+    if (!fields.album) return say(res, 200, list.map((c) => c.line).join('\n'));
+    if (!file) return say(res, 400, 'The photo didn\'t come through. In the shortcut, the "file" field in the second Get Contents of URL must be a File field (not Text), set to Repeat Item.');
 
     const pick = list.find((c) => c.line === String(fields.album).trim());
     if (!pick) return say(res, 404, 'That album isn\'t there any more. Run the shortcut again and pick another.');
