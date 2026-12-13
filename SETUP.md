@@ -375,8 +375,8 @@ The last line should print `roles/datastore.user`. Then deploy the two functions
 8. Share it: in Shortcuts, long-press the shortcut → **Share** → **Copy iCloud Link**. Send that link to Claude to
    put in the app (`SHORTCUT_URL` in `photoshare.js`). The link holds no key, so it's safe to share.
 
-Until the link is in the app, only the app's owner sees the iPhone setup on My page; everyone with an iPhone sees
-it once it's there.
+The link is in the app (`SHORTCUT_URL`), so everyone with an iPhone sees the setup on My page. If the shortcut is
+ever rebuilt, share the new link the same way (with the key box emptied first) and update it.
 
 **Turning it off:** My page → Settings → Photos app → **Set up** → **Turn off** stops that person's key on every
 phone. Setting it up again gives a new key (paste it into the shortcut: open Shortcuts, tap ⋯ on the shortcut, and

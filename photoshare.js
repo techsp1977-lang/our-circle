@@ -6,8 +6,8 @@
 import * as S from './store.js';
 import { esc, icon, sheet, toast, confirmBox } from './ui.js';
 
-// The shared shortcut (an iCloud link). Until it's set, only the app's owner sees the iPhone setup, to make it.
-export const SHORTCUT_URL = '';
+// The shared shortcut (an iCloud link, no key inside: it asks each person for theirs when they add it).
+export const SHORTCUT_URL = 'https://www.icloud.com/shortcuts/79860f9be7234b2e833fb4a2bb510fa4';
 
 const android = () => /Android/i.test(navigator.userAgent);
 const owner = () => { try { return !!localStorage.getItem('oc-owner'); } catch (e) { return false; } };
