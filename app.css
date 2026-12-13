@@ -925,6 +925,17 @@ body:has(.yr-wrap) #toast { z-index: 410; }
 .suno-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
 .suno-btns .btn { flex: 1 1 auto; }
 .suno-btns [hidden] { display: none; }
+.suno-chips { border: 0; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.suno-chips legend { font-size: var(--text-footnote); font-weight: 600; color: var(--label-secondary); margin-bottom: 8px; padding: 0; }
+.suno-chip { position: relative; display: inline-flex; }
+.suno-chip input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.suno-chip span { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border-radius: 999px; background: var(--fill, rgba(120,120,128,.12)); color: var(--label); font-size: var(--text-footnote); transition: background 150ms ease, color 150ms ease; }
+.suno-chip span small { color: var(--label-secondary); font-size: 12px; }
+.suno-chip input:checked + span { background: var(--tint); color: #fff; }
+.suno-chip input:checked + span small { color: rgba(255,255,255,.8); }
+.suno-chip input:focus-visible + span { box-shadow: var(--focus-ring); }
+.suno-count { display: block; margin-top: 4px; font-size: 12px; color: var(--label-secondary); }
+.suno-count.warn { color: var(--red, #c0392b); }
 .suno-alt { margin: 4px 0 10px; }
 .suno-alt summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--tint-text, var(--tint)); }
 .suno-alt .hint { margin: 0 0 8px; }
