@@ -31,7 +31,9 @@ export function mount(root, app, key, args) {
   if (key === 'book') return book(root, app);
   if (args[0] === 'past') return past(root, app);
   if (args[0] === 'goals') return progress(root, app);
-  return page(root, app, /^\d{4}-\d{2}-\d{2}$/.test(args[0] || '') ? args[0] : today());
+  // #/journal/<date>/add/<text>: text sent from another app (Daily Study's Impressions), added to that day's page.
+  const add = args[1] === 'add' ? args.slice(2).join('/') : '';
+  return page(root, app, /^\d{4}-\d{2}-\d{2}$/.test(args[0] || '') && args[0] <= today() ? args[0] : today(), add);
 }
 
 // ───────── the journal lock ─────────
@@ -226,7 +228,7 @@ function sectionsFrom(tplKey, settings) {
 // Turn a layout ({title, list: 3}) into stored content ({title, text} or {title, list: [...]})
 const blank = (s) => (s.list ? { title: s.title, list: Array.from({ length: typeof s.list === 'number' ? s.list : s.list.length }, () => '') } : { title: s.title, text: '' });
 
-function page(root, app, date) {
+function page(root, app, date, incoming = '') {
   const st = app.state;
   const base = `journals/${st.uid}`;
   let settings = null, entry = null, saveTimer = null, listening = null, stopGoals = null, key = null;
@@ -470,8 +472,24 @@ function page(root, app, date) {
     const k = await journalKey(root, st.uid);
     key = k.key; settings = k.settings; loaded.clear();
     entry = entryFor(date, await fetchDay(date));
+    if (incoming) { addIncoming(incoming); incoming = ''; }
     render();
     prefetch();
+  };
+  // Put text sent from Daily Study into the page: under "Impressions and promptings" (a blank page switches to the
+  // Spiritual Impressions layout), otherwise the first writing box. Sending the same text twice adds it once.
+  const addIncoming = (text) => {
+    history.replaceState(null, '', `#/journal/${date}`);
+    text = text.trim().slice(0, 5000);
+    if (!text || entry.unreadable) return;
+    const written = entry.sections.some((s) => (s.text || '').trim() || (s.list || []).some((x) => x.trim()));
+    if (!written && entry.template !== 'spiritual') { entry.template = 'spiritual'; entry.sections = sectionsFrom('spiritual', settings).map(blank); }
+    const sec = entry.sections.find((s) => s.title === 'Impressions and promptings') || entry.sections.find((s) => !s.list);
+    if (!sec) return;
+    if ((sec.text || '').includes(text)) return;
+    sec.text = (sec.text || '').trim() ? sec.text.replace(/\s+$/, '') + '\n\n' + text : text;
+    dirty = true; setTimeout(doSave, 0);
+    toast('Added from Daily Study');
   };
   start();
   return { destroy: () => { if (dirty && entry) doSave(); listening?.stop(); if (stopGoals) stopGoals();
