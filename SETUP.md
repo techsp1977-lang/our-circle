@@ -260,8 +260,11 @@ gcloud projects get-iam-policy our-circle-3da6a --flatten="bindings[].members" -
 
 The last line should list four roles: `datastore.user`, `eventarc.eventReceiver`, `run.invoker` and `storage.objectViewer`.
 
-Deleting a circle (Family settings → Circle → Delete this circle) runs in the same `billing` function, which also
-removes the circle's photo and video files. For that it needs to delete files in the photo bucket (and only there):
+Deleting a circle (Family settings → Circle → Delete this circle) moves it to the trash for 30 days: it disappears
+for everyone (their access is set aside), a paid plan is paused, and its owners can restore it from Your circles.
+The nightly `billingDaily` job erases circles whose 30 days are up (an owner can also choose "Erase now"), which
+removes the circle's photo and video files. For that the `billing` functions need to delete files in the photo
+bucket (and only there):
 
 ```bash
 gcloud storage buckets add-iam-policy-binding gs://our-circle-3da6a.firebasestorage.app --member="serviceAccount:billing-fn@our-circle-3da6a.iam.gserviceaccount.com" --role="roles/storage.objectUser" --format=none

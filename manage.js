@@ -160,7 +160,7 @@ export function mount(root, app) {
       </section>
       <section class="block">
         <h2>Delete this circle</h2>
-        <p class="hint">Removes ${esc(st.circle?.name || 'this circle')} and everything in it for everyone. Private journals aren't touched.</p>
+        <p class="hint">Removes ${esc(st.circle?.name || 'this circle')} for everyone. For 30 days you can restore it from Your circles. Private journals aren't touched.</p>
         <div class="card list"><button class="li add-row warn-text" data-act="delete-circle">${icon('trash', 16)} Delete this circle…</button></div>
       </section>`;
     root.innerHTML = `
@@ -284,10 +284,10 @@ export function mount(root, app) {
         const p = planState(st.circle || {});
         const pending = sheet({
           title: `Delete ${name}?`,
-          intro: `Everything in it will be gone for everyone, for good: photos and videos, albums, chats, dates and the family tree.${joined ? ` ${joined} other ${joined === 1 ? 'person loses' : 'people lose'} it from their circle list.` : ''} Everyone's other circles and private journals stay as they are.`,
-          body: p.paid && p.active ? '<p class="hint warn-text">Its yearly plan is cancelled now, with no refund for the rest of the year.</p>' : '',
+          intro: `It disappears for everyone right away.${joined ? ` ${joined} other ${joined === 1 ? 'person loses' : 'people lose'} it from their circle list.` : ''} For 30 days you can restore it, with everything in it, from Your circles. After that its photos and videos, albums, chats, dates and family tree are erased for good. Everyone's other circles and private journals stay as they are.`,
+          body: p.paid && p.active ? '<p class="hint warn-text">Its yearly plan is paused. It ends, with no refund, if the circle is erased.</p>' : '',
           fields: [{ name: 'confirm', label: `To confirm, type the family name: ${name}`, required: true, placeholder: name }],
-          submit: 'Delete forever', cancel: 'Keep it',
+          submit: 'Delete circle', cancel: 'Keep it',
         });
         [...document.querySelectorAll('.sheet-wrap')].at(-1)?.querySelector('button[type=submit]')?.classList.add('destroy');
         const r = await pending;
@@ -296,8 +296,8 @@ export function mount(root, app) {
         toast('Deleting the circle…', 120000);
         try {
           await S.callFn('billing', { action: 'deleteCircle', cid: st.cid, name: r.confirm });
-          toast('Circle deleted.');
-          setTimeout(() => location.replace(location.pathname), 900);
+          toast('Circle deleted. You can restore it for 30 days from Your circles.', 4000);
+          setTimeout(() => location.replace(location.pathname), 2200);
         } catch (er) { toast(why('The circle was not deleted.', er), 9000); }
         break;
       }

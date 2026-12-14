@@ -644,9 +644,13 @@ async function renderOnboarding(msg = '', opts = {}) {
     invite = await S.get(`circles/${cid}/invites/${code}`).catch(() => null);
   }
   applyTheme(DEFAULT_THEME);
+  // Circles this person deleted lately: offered here too, in case it was their only one.
+  const C = await import('./circles.js');
+  const trashed = opts.back ? [] : await C.trashedCircles(state.uid).catch(() => []);
   document.body.innerHTML = `<div class="auth"><div class="auth-card">
     <div class="brand">${icon('family', 30)}<span>${esc(APP_NAME)}</span></div>
     ${msg ? `<p class="error" role="alert">${esc(msg)}</p>` : ''}
+    ${invite ? '' : C.trashHTML(trashed)}
     ${invite && !invite.used ? `
       <h1>Join as ${esc(invite.memberName)}</h1>
       <p class="muted">${esc(invite.circleName || 'Your family')} invited you. Your profile, birthday and photo are already set up.</p>
@@ -666,6 +670,12 @@ async function renderOnboarding(msg = '', opts = {}) {
       <p class="muted small">Got an invite link from family? Open that link instead.</p>`}
     ${opts.back ? '<button class="btn ghost wide" id="back">Back</button>' : '<button class="linkish" id="out">Sign out</button>'}
   </div></div>`;
+  document.querySelector('.auth-card').addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-trash]');
+    if (!t) return;
+    const ok = await C.trashAction(t.dataset.trash, t.dataset.name, async (cid) => { await S.set(`users/${state.uid}`, { current: cid }, true); location.reload(); });
+    if (ok === 'erased') renderOnboarding('', opts); // erased: redraw without it
+  });
   $('#out')?.addEventListener('click', () => S.auth.signOut());
   $('#back')?.addEventListener('click', () => openCircle(opts.back));
   $('#start')?.addEventListener('change', (e) => { if (e.target.name === 'theme') applyTheme(e.target.value); });

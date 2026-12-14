@@ -148,25 +148,115 @@ export const billing = onCall({ region: 'us-central1', cors: EMULATOR ? true : [
       return { url: s.url };
     }
     case 'deleteCircle': {
+      // Moves the circle to the trash: hidden from everyone at once, erased for good after TRASH_DAYS.
       const uid = await circleAdmin(req, d.cid);
       const c = (await db().doc(`circles/${d.cid}`).get()).data();
       if (!c) fail('not-found', 'That circle is already gone.');
       const norm = (x) => String(x || '').trim().toLowerCase();
       if (!norm(d.name) || norm(d.name) !== norm(c.name)) fail('invalid-argument', 'Type the family name exactly to delete it.');
-      // A paid plan stops now, so the card isn't charged again for a circle that's gone.
-      const b = c.billing || {};
-      if (b.sub && ['active', 'trialing', 'past_due', 'unpaid', 'incomplete'].includes(b.status)) await stripe(`/subscriptions/${b.sub}`, null, 'DELETE');
-      const r = await wipeCircle(d.cid);
-      console.log('circle deleted', d.cid, 'by', uid, r);
+      const r = await trashCircle(d.cid, uid);
+      console.log('circle trashed', d.cid, 'by', uid, r);
+      return { ok: true, purgeAt: r.purgeAt };
+    }
+    case 'restoreCircle': {
+      const uid = await trashAdmin(req, d.cid);
+      const r = await restoreCircle(d.cid);
+      console.log('circle restored', d.cid, 'by', uid, r);
+      return { ok: true, name: r.name };
+    }
+    case 'purgeCircle': {
+      // "Delete now" from the trash, without waiting out the 30 days.
+      const uid = await trashAdmin(req, d.cid);
+      const r = await purgeCircle(d.cid);
+      console.log('circle erased', d.cid, 'by', uid, r);
       return { ok: true };
     }
     default: fail('invalid-argument', 'Unknown action.');
   }
 });
 
+// ───────── the trash ─────────
+// circles/{cid}.deleted          { at, by, purgeAt }   set while the circle is in the trash
+// circles/{cid}/trashedAccess/*  everyone's access, moved here so nobody can open it (rules and storage check access)
+// circles/{cid}/trashedInvites/* unused invite links, moved here so nobody can join it meanwhile
+// users/{uid}.trashed            [{ cid, name, purgeAt }] for each circle owner, so they can restore it
+export const TRASH_DAYS = 30;
+async function trashAdmin(req, cid) {
+  const uid = req.auth?.uid || fail('unauthenticated', 'Sign in first.');
+  if (typeof cid !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(cid)) fail('invalid-argument', 'Missing circle.');
+  const c = (await db().doc(`circles/${cid}`).get()).data();
+  if (!c?.deleted) fail('not-found', 'That circle has already been erased.');
+  const a = (await db().doc(`circles/${cid}/trashedAccess/${uid}`).get()).data();
+  if (a?.role !== 'admin') fail('permission-denied', 'Only its circle owners can do that.');
+  return uid;
+}
+// Move every document of one collection to another, in batches.
+async function moveAll(from, to, keep = () => true) {
+  const snap = await from.get();
+  const docs = snap.docs.filter((x) => keep(x.data()));
+  for (let i = 0; i < docs.length; i += 200) {
+    const b = db().batch();
+    for (const x of docs.slice(i, i + 200)) { b.set(to.doc(x.id), x.data()); b.delete(x.ref); }
+    await b.commit();
+  }
+  return docs;
+}
+// Change each of these people's users/{uid} with fn(data) → the fields to merge.
+async function eachUser(uids, fn) {
+  await Promise.all([...new Set(uids)].map(async (id) => {
+    const u = db().doc(`users/${id}`);
+    const data = (await u.get()).data();
+    if (data) await u.set(fn(data), { merge: true });
+  }));
+}
+const subLive = (b = {}) => b.sub && ['active', 'trialing', 'past_due', 'unpaid', 'incomplete'].includes(b.status);
+
+export async function trashCircle(cid, by, now = Date.now()) {
+  const ref = db().doc(`circles/${cid}`);
+  const c = (await ref.get()).data();
+  const purgeAt = now + TRASH_DAYS * DAY;
+  // A paid plan is paused (any renewal in the meantime isn't charged), not cancelled, so restoring brings it back.
+  if (subLive(c.billing)) await stripe(`/subscriptions/${c.billing.sub}`, { pause_collection: { behavior: 'void' } });
+  await ref.set({ deleted: { at: now, by, purgeAt } }, { merge: true });
+  const people = await moveAll(ref.collection('access'), ref.collection('trashedAccess'));
+  await moveAll(ref.collection('invites'), ref.collection('trashedInvites'), (x) => !x.used);
+  const owners = new Set(people.filter((x) => x.data().role === 'admin').map((x) => x.id));
+  await eachUser(people.map((x) => x.id), (u) => {
+    const circles = (u.circles || []).filter((x) => x !== cid);
+    return {
+      circles,
+      ...(u.current === cid ? { current: circles[0] || FieldValue.delete() } : {}),
+    };
+  });
+  await eachUser([...owners], (u) => ({ trashed: [...(u.trashed || []).filter((t) => t.cid !== cid), { cid, name: c.name || 'Family', purgeAt }] }));
+  return { purgeAt, people: people.length };
+}
+
+export async function restoreCircle(cid) {
+  const ref = db().doc(`circles/${cid}`);
+  const c = (await ref.get()).data();
+  const people = await moveAll(ref.collection('trashedAccess'), ref.collection('access'));
+  await moveAll(ref.collection('trashedInvites'), ref.collection('invites'));
+  await eachUser(people.map((x) => x.id), (u) => ({
+    circles: [...new Set([...(u.circles || []), cid])],
+    trashed: (u.trashed || []).filter((t) => t.cid !== cid),
+  }));
+  await ref.set({ deleted: FieldValue.delete() }, { merge: true });
+  if (subLive(c.billing)) await stripe(`/subscriptions/${c.billing.sub}`, { pause_collection: '' }); // '' clears the pause
+  return { name: c.name, people: people.length };
+}
+
+// Erase a trashed circle for good: its plan ends, then everything in it goes.
+export async function purgeCircle(cid) {
+  const c = (await db().doc(`circles/${cid}`).get()).data();
+  if (!c?.deleted) return null;
+  if (subLive(c.billing)) await stripe(`/subscriptions/${c.billing.sub}`, null, 'DELETE');
+  return wipeCircle(cid);
+}
+
 // Delete a circle and everything in it: its photos and videos (except any file another circle still shows, like a
-// profile photo copied over, or a photo shared to both), then it comes off everyone's circle list, then every
-// document in it. Files go first so that, if something fails part way, trying again finishes the job.
+// profile photo copied over, or a photo shared to both), then it comes off everyone's circle and trash lists, then
+// every document in it. Files go first so that, if something fails part way, trying again finishes the job.
 export async function wipeCircle(cid) {
   const ref = db().doc(`circles/${cid}`);
   const tag = new RegExp(`circles%2F${cid}%2F[^?"&\\s]+`, 'g');
@@ -184,16 +274,17 @@ export async function wipeCircle(cid) {
     await Promise.all(gone.slice(i, i + 50).map((f) => f.delete({ ignoreNotFound: true }).catch((e) => { failed++; console.warn('file delete', e.message); })));
   }
   if (failed) fail('unavailable', `${failed} photo${failed === 1 ? '' : 's'} could not be removed. Try again.`);
-  const access = await ref.collection('access').get();
-  await Promise.all(access.docs.map(async (a) => {
-    const u = db().doc(`users/${a.id}`);
-    const data = (await u.get()).data();
-    if (!data) return;
-    const circles = (data.circles || []).filter((x) => x !== cid);
-    await u.set({ circles, ...(data.current === cid ? { current: circles[0] || FieldValue.delete() } : {}) }, { merge: true });
-  }));
+  const [access, trashed] = await Promise.all([ref.collection('access').get(), ref.collection('trashedAccess').get()]);
+  await eachUser([...access.docs, ...trashed.docs].map((a) => a.id), (u) => {
+    const circles = (u.circles || []).filter((x) => x !== cid);
+    return {
+      circles,
+      trashed: (u.trashed || []).filter((t) => t.cid !== cid),
+      ...(u.current === cid ? { current: circles[0] || FieldValue.delete() } : {}),
+    };
+  });
   await db().recursiveDelete(ref);
-  return { files: gone.length, kept: files.length - gone.length, people: access.size };
+  return { files: gone.length, kept: files.length - gone.length, people: access.size + trashed.size };
 }
 
 // ───────── Stripe tells us about payments ─────────
@@ -292,7 +383,12 @@ export async function recompute(cid, enforce) {
   return paused;
 }
 // Once a day: trials and plans that ended since yesterday.
-export const billingDaily = onSchedule({ schedule: 'every day 03:17', timeZone: 'America/Denver', region: 'us-central1', serviceAccount: SA }, async () => {
+export const billingDaily = onSchedule({ schedule: 'every day 03:17', timeZone: 'America/Denver', region: 'us-central1', serviceAccount: SA, timeoutSeconds: 540, secrets: [STRIPE_KEY] }, async () => {
+  // Circles whose 30 days in the trash are up are erased for good.
+  const due = await db().collection('circles').where('deleted.purgeAt', '<=', Date.now()).get();
+  for (const s of due.docs) {
+    try { console.log('circle erased after trash', s.id, await purgeCircle(s.id)); } catch (e) { console.error('trash purge', s.id, e.message); }
+  }
   const on = await enforcing();
   const all = await db().collection('circles').get();
   for (const s of all.docs) await recompute(s.id, on);

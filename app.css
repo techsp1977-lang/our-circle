@@ -469,6 +469,8 @@ body[data-view="chat"] .demo-bar { display: none; }
 .circle-switch:focus-visible { outline: 2px solid var(--tint); outline-offset: 4px; }
 button.side-brand { background: none; border: 0; font: inherit; cursor: pointer; text-align: left; } /* shown only in the computer sidebar */
 .circle-list .li[aria-current="true"] .li-title { color: var(--tint); }
+.trash-label { margin: var(--space-4) var(--space-1) var(--space-2); }
+.trash-list .trash-go { color: var(--tint-text); font-weight: var(--weight-semibold); }
 
 /* ---------- Family motto, saying, goal ---------- */
 .family-words { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); position: relative; }
