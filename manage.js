@@ -276,13 +276,22 @@ export function mount(root, app) {
       case 'add-hh': await addHousehold({ title: 'Add household', intro: 'A family, like "Ethan, Olivia & Henry", or one person living on their own.', withParent: true }); break;
       case 'edit-hh': {
         const h = app.household(id);
-        const r = await sheet({ title: 'Edit household', danger: admin && !app.membersOf(id).length ? 'Delete household' : null, fields: [
+        // Circle owners can give a household (not their own) its own circle, starting with its people in it.
+        const myHid = app.member(st.me)?.householdId;
+        const canGift = admin && app.membersOf(id).length && id !== myHid && !descendantsOf(st.households, id).has(myHid);
+        let gift = false;
+        const pending = sheet({ title: 'Edit household', danger: admin && !app.membersOf(id).length ? 'Delete household' : null,
+          body: canGift ? `<div class="card list mb"><button type="button" class="li" data-gift>${icon('gift', 20)}<span class="li-main"><span class="li-title">Give them their own circle</span><span class="li-sub">A new circle with ${esc(h.name)} already in it</span></span>${icon('next', 16)}</button></div>` : '', fields: [
           { name: 'name', label: 'Household name', value: h.name, required: true },
           ...(admin ? [parentField(id, h.parentId)] : []),
           { name: 'order', label: 'Position among its brothers and sisters (1 = first)', type: 'number', value: String((h.order ?? 0) + 1) },
           { name: 'color', label: 'Shade', type: 'swatches', value: h.color || HH_COLORS.find((c) => c.value === hhColor(h))?.key, options: HH_COLORS.map((c) => ({ value: c.key, label: c.label, color: c.value })) },
           ...(app.membersOf(id).length ? [managersField(h)] : []),
         ] });
+        const w = [...document.querySelectorAll('.sheet-wrap')].at(-1);
+        w?.querySelector('[data-gift]')?.addEventListener('click', () => { gift = true; w.querySelector('[data-x]').click(); });
+        const r = await pending;
+        if (gift) { await (await import('./giftcircle.js')).giftCircle(app, id); return; }
         if (!r) return;
         if (r.__danger) {
           // Households that were under this one move up to its parent, so the tree stays in one piece.
