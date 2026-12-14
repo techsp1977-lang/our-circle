@@ -202,7 +202,7 @@ function plan(app, year, data, target, mix = 0, avoid = null, surplus = 1) {
   });
   slides.push({ kind: 'outro', dur: outroDur, next: year + 1, motto: c.motto || '', people: data.people });
   let t = 0; slides.forEach((s) => { s.start = t; t += s.dur; });
-  return { slides, total: t, picked: buckets.flatMap((x) => x.pick.map((p) => p.url)), all: buckets.flatMap((x) => x.list.map((p) => p.url)) };
+  return { slides, total: t, all: buckets.flatMap((x) => x.list.map((p) => p.url)) };
 }
 
 // ───────── pictures (loaded so the video can be recorded) ─────────
@@ -852,7 +852,7 @@ export async function openYearVideo(app) {
       return out;
     }, []);
     let thin = [];
-    if (mk) { show.slides = fitToSong(show.slides, mk.at, target); thin = show.slides.thin; }
+    if (mk) { show.slides = fitToSong(show.slides, mk.at, target, mix ? { rand: rng(mix * 31337 + 7), avoid } : {}); thin = show.slides.thin; }
     direct(show.slides, mix, still);
     let at = 0; show.slides.forEach((x) => { x.start = at; at += x.dur; }); show.total = at;
     const whole = Math.round(show.total), mins = Math.floor(whole / 60), secs = whole % 60;
@@ -1013,7 +1013,8 @@ export async function openYearVideo(app) {
     const before = (show?.slides || []).map((x) => x.url || x.bgUrl || '').join('|');
     // Count this mix's photos as seen. Once every photo of the year has had a turn, start the round again
     // (still skipping the ones just shown).
-    const seen = seenGet(), now = show?.picked || [];
+    // The photos this mix really showed (a matched video drops some of what was picked; two can share a slide).
+    const seen = seenGet(), now = (show?.slides || []).filter((x) => x.kind === 'photo').flatMap((x) => [x.url, x.url2].filter(Boolean));
     now.forEach((u) => seen.add(u));
     const fresh = (show?.all || []).filter((u) => !seen.has(u)).length;
     const next = fresh ? seen : new Set(now);

@@ -25,7 +25,9 @@ export function keepMarks(songId, year, m) {
 // Between two taps: the cards (month titles, other days) keep their length and the photos share what's left,
 // dropping some evenly when there are too many, or holding each longer when there are too few.
 const MIN_PHOTO = 1.2, MAX_PHOTO = 6;
-export function fitToSong(slides, at, total) {
+// opts.rand / opts.avoid (a new mix): which photos stay when some must go is picked by the mix, skipping ones
+// earlier mixes showed, so each remix of a matched video shows different photos around the same big days.
+export function fitToSong(slides, at, total, { rand = null, avoid = null } = {}) {
   const anchors = []; let last = -1;
   slides.forEach((s, i) => {
     if (s.kind !== 'big' && s.kind !== 'day') return;
@@ -42,7 +44,10 @@ export function fitToSong(slides, at, total) {
     // Too many photos for the time: keep an even spread of them.
     if (photos.length && room < photos.length * MIN_PHOTO) {
       const n = Math.max(0, Math.floor(room / MIN_PHOTO));
-      const keep = new Set(Array.from({ length: n }, (_, k) => photos[Math.floor(((k + 0.5) * photos.length) / n)]));
+      const seenIt = (x) => !!avoid && (avoid.has(x.url) || (x.url2 && avoid.has(x.url2)));
+      const keep = new Set(rand
+        ? photos.map((x) => [(seenIt(x) ? 1 : 0) + rand(), x]).sort((p, q) => p[0] - q[0]).slice(0, n).map(([, x]) => x)
+        : Array.from({ length: n }, (_, k) => photos[Math.floor(((k + 0.5) * photos.length) / n)]));
       seg = seg.filter((x) => x.kind !== 'photo' || keep.has(x));
       photos = seg.filter((x) => x.kind === 'photo');
     }
