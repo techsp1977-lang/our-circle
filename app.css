@@ -801,6 +801,7 @@ body.has-menu #main > header.top, body.has-menu #main > * > header.top { padding
 .yr-help { font-size: var(--text-footnote); line-height: 1.45; color: rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 8px 12px; }
 .yr-help summary { cursor: pointer; font-weight: 600; color: #fff; min-height: 32px; display: flex; align-items: center; }
 .yr-help p { margin: 6px 0; }
+.yr-help ol { margin: 6px 0; padding-left: 1.3em; display: grid; gap: 8px; }
 .yr-actions .btn { padding: 0 12px; }
 .yr-card { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 0; text-align: left; color: var(--label); }
 .yr-card-ic { font-size: 30px; width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--tint-soft); }

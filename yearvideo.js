@@ -800,6 +800,15 @@ export async function openYearVideo(app) {
       </div>
       <p class="yr-ready-note"></p>
     </div>
+    <details class="yr-help"><summary>Make your own song for the video</summary>
+      <ol>
+        <li>Tap <b>Write a song with Suno</b>. Tick the big days, trips and activities the song should highlight, and tap <b>New prompt</b> until you like it.</li>
+        <li>Tap <b>Copy prompt</b>, then <b>Open Suno</b>, and paste it into the song description. Come back, tap <b>Copy style</b>, and paste it into <b>Styles</b>. Tap <b>Create</b>. Suno needs its own account, and its free plan makes a few songs a day.</li>
+        <li>Download the song you like from Suno, then tap <b>Add a song for the family</b> here and pick it. Everyone in the family can use it.</li>
+        <li>With the song picked in the music list, tap <b>Match video to song</b>. Tap <b>Play the song</b>, and tap <b>Now</b> as each big day is sung (or <b>Not in the song</b>), then <b>Save</b>. The video now runs as long as the song, each big day on its line. Once is enough: it works for the whole family.</li>
+        <li>Tap <b>Make a new mix</b> for different photos around the same big days, then <b>Save video</b> for each one you want to keep.</li>
+      </ol>
+    </details>
     <details class="yr-help"><summary>Watch it on your TV</summary>
       <p><b>Best: save it first.</b> Tap Save video and wait for it to record, then tap <b>Save to Photos</b> and choose <b>Save Video</b>. Open it in Photos, tap the AirPlay icon and pick your Apple TV or AirPlay TV. It plays smoothly at full quality, and anyone in the room can watch it again later.</p>
       <p><b>Play it straight from here:</b> on iPhone, open Control Center, tap <b>Screen Mirroring</b> and pick your TV, then turn your phone sideways and tap Full screen or Play. On Android, use <b>Cast</b> or <b>Smart View</b> from the quick settings. On a computer, plug into the TV or use Chrome's <b>Cast</b>, then Full screen.</p>
