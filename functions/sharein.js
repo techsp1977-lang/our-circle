@@ -135,7 +135,7 @@ async function copies(buf, type) {
 }
 async function put(path, data, type, uid) {
   const token = randomUUID(), bucket = getStorage().bucket(BUCKET);
-  await bucket.file(path).save(data, { resumable: false, contentType: type, metadata: { metadata: { by: uid, firebaseStorageDownloadTokens: token } } });
+  await bucket.file(path).save(data, { resumable: false, contentType: type, metadata: { cacheControl: 'private, max-age=31536000, immutable', metadata: { by: uid, firebaseStorageDownloadTokens: token } } });
   const host = EMULATOR ? `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}` : 'https://firebasestorage.googleapis.com';
   return `${host}/v0/b/${BUCKET}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
 }

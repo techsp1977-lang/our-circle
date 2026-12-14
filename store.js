@@ -6,6 +6,9 @@ const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 let impl = null;
 
 export const isDemo = DEMO_MODE;
+// Every uploaded file has its own name and never changes, so phones may keep their copy for a year instead of
+// downloading it again on every view (Firebase's default is to download it every time).
+export const KEEP = 'private, max-age=31536000, immutable';
 // Ids use the browser's secure random generator (invite codes are built from these, so they must be unguessable).
 const randomChars = (n) => {
   const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -180,7 +183,7 @@ async function firebaseImpl() {
     getColl: async (path, q) => (await F.getDocs(buildQuery(path, q))).docs.map((d) => ({ id: d.id, ...d.data() })),
     upload: (path, file, onProgress, opts = {}) => new Promise((resolve, reject) => {
       // Uploads the original file untouched (no shrinking).
-      const task = S.uploadBytesResumable(S.ref(st, path), file, { contentType: file.type || undefined, ...(opts.by ? { customMetadata: { by: opts.by } } : {}) });
+      const task = S.uploadBytesResumable(S.ref(st, path), file, { contentType: file.type || undefined, cacheControl: KEEP, ...(opts.by ? { customMetadata: { by: opts.by } } : {}) });
       opts.onTask?.(task);
       task.on('state_changed',
         (s) => onProgress && onProgress(s.bytesTransferred / Math.max(1, s.totalBytes)),
