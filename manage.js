@@ -157,6 +157,11 @@ export function mount(root, app) {
         <p class="hint">Make someone else an owner first, then step down. You stay in the family.</p>
         <div class="card list"><button class="li add-row" data-act="step-down">${icon('users', 16)} Step down as circle owner</button></div>
         ${accessRows.filter((a) => a.role === 'admin' && a.id !== st.uid).length ? '' : '<p class="hint">You are the only circle owner right now.</p>'}
+      </section>
+      <section class="block">
+        <h2>Delete this circle</h2>
+        <p class="hint">Removes ${esc(st.circle?.name || 'this circle')} and everything in it for everyone. Private journals aren't touched.</p>
+        <div class="card list"><button class="li add-row warn-text" data-act="delete-circle">${icon('trash', 16)} Delete this circle…</button></div>
       </section>`;
     root.innerHTML = `
       <header class="top"><a class="icon-btn" href="#/me" data-back="#/me" aria-label="Back">${icon('back')}</a>
@@ -271,6 +276,29 @@ export function mount(root, app) {
         if (!(await confirmBox('Step down as circle owner?', `${who} will run the circle. You stay in the family, with your chats, photos and journal, but you won't be able to change family settings. Another circle owner can make you one again.`, 'Step down'))) break;
         try { await S.update(app.path('access/' + st.uid), { role: 'member' }); st.access = { ...st.access, role: 'member' }; toast('You are no longer a circle owner.'); location.hash = '#/me'; }
         catch (er) { toast('That did not work. Try again.'); }
+        break;
+      }
+      case 'delete-circle': {
+        const name = st.circle?.name || '';
+        const joined = Object.values(st.members).filter((m) => m.uid && m.id !== st.me).length;
+        const p = planState(st.circle || {});
+        const pending = sheet({
+          title: `Delete ${name}?`,
+          intro: `Everything in it will be gone for everyone, for good: photos and videos, albums, chats, dates and the family tree.${joined ? ` ${joined} other ${joined === 1 ? 'person loses' : 'people lose'} it from their circle list.` : ''} Everyone's other circles and private journals stay as they are.`,
+          body: p.paid && p.active ? '<p class="hint warn-text">Its yearly plan is cancelled now, with no refund for the rest of the year.</p>' : '',
+          fields: [{ name: 'confirm', label: `To confirm, type the family name: ${name}`, required: true, placeholder: name }],
+          submit: 'Delete forever', cancel: 'Keep it',
+        });
+        [...document.querySelectorAll('.sheet-wrap')].at(-1)?.querySelector('button[type=submit]')?.classList.add('destroy');
+        const r = await pending;
+        if (!r) break;
+        if (r.confirm.toLowerCase() !== name.trim().toLowerCase()) { toast("That isn't the family name, so nothing was deleted.", 5000); break; }
+        toast('Deleting the circle…', 120000);
+        try {
+          await S.callFn('billing', { action: 'deleteCircle', cid: st.cid, name: r.confirm });
+          toast('Circle deleted.');
+          setTimeout(() => location.replace(location.pathname), 900);
+        } catch (er) { toast(why('The circle was not deleted.', er), 9000); }
         break;
       }
       case 'add-hh': await addHousehold({ title: 'Add household', intro: 'A family, like "Ethan, Olivia & Henry", or one person living on their own.', withParent: true }); break;

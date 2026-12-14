@@ -111,6 +111,7 @@ h2 { font-size: var(--text-headline); line-height: var(--lh-headline); letter-sp
 .btn.dark { border-radius: var(--radius-md); min-height: 52px; }
 .btn.light { background: var(--label); color: var(--card-inverted-bg); }
 .btn.danger { color: var(--red); }
+.btn.destroy { background: #c4232f; color: #fff; } /* deeper than --red so white text passes 4.5:1 */
 .btn:disabled { opacity: .45; }
 .row-btns .btn.ghost { border-radius: var(--radius-md); min-height: 52px; }
 .row-btns.compact { flex-wrap: wrap; gap: var(--space-2); }

@@ -109,7 +109,7 @@ const isOwner = (req) => {
 };
 
 // ───────── what the app calls ─────────
-export const billing = onCall({ region: 'us-central1', cors: EMULATOR ? true : [APP], maxInstances: 3, memory: '256MiB', serviceAccount: SA, secrets: [STRIPE_KEY] }, async (req) => {
+export const billing = onCall({ region: 'us-central1', cors: EMULATOR ? true : [APP], maxInstances: 3, memory: '256MiB', timeoutSeconds: 300, serviceAccount: SA, secrets: [STRIPE_KEY] }, async (req) => {
   const d = req.data || {};
   switch (d.action) {
     case 'checkout': {
@@ -147,9 +147,54 @@ export const billing = onCall({ region: 'us-central1', cors: EMULATOR ? true : [
       const s = await stripe('/billing_portal/sessions', { customer: c.billing.customer, configuration: await portalConfig(), return_url: `${APP}/#/manage` });
       return { url: s.url };
     }
+    case 'deleteCircle': {
+      const uid = await circleAdmin(req, d.cid);
+      const c = (await db().doc(`circles/${d.cid}`).get()).data();
+      if (!c) fail('not-found', 'That circle is already gone.');
+      const norm = (x) => String(x || '').trim().toLowerCase();
+      if (!norm(d.name) || norm(d.name) !== norm(c.name)) fail('invalid-argument', 'Type the family name exactly to delete it.');
+      // A paid plan stops now, so the card isn't charged again for a circle that's gone.
+      const b = c.billing || {};
+      if (b.sub && ['active', 'trialing', 'past_due', 'unpaid', 'incomplete'].includes(b.status)) await stripe(`/subscriptions/${b.sub}`, null, 'DELETE');
+      const r = await wipeCircle(d.cid);
+      console.log('circle deleted', d.cid, 'by', uid, r);
+      return { ok: true };
+    }
     default: fail('invalid-argument', 'Unknown action.');
   }
 });
+
+// Delete a circle and everything in it: its photos and videos (except any file another circle still shows, like a
+// profile photo copied over, or a photo shared to both), then it comes off everyone's circle list, then every
+// document in it. Files go first so that, if something fails part way, trying again finishes the job.
+export async function wipeCircle(cid) {
+  const ref = db().doc(`circles/${cid}`);
+  const tag = new RegExp(`circles%2F${cid}%2F[^?"&\\s]+`, 'g');
+  const keep = new Set();
+  for (const group of ['members', 'album']) {
+    (await db().collectionGroup(group).get()).forEach((doc) => {
+      if (doc.ref.parent.parent?.id === cid) return;
+      for (const m of JSON.stringify(doc.data()).matchAll(tag)) keep.add(decodeURIComponent(m[0]));
+    });
+  }
+  const [files] = await getStorage().bucket(BUCKET).getFiles({ prefix: `circles/${cid}/` });
+  const gone = files.filter((f) => !keep.has(f.name));
+  let failed = 0;
+  for (let i = 0; i < gone.length; i += 50) {
+    await Promise.all(gone.slice(i, i + 50).map((f) => f.delete({ ignoreNotFound: true }).catch((e) => { failed++; console.warn('file delete', e.message); })));
+  }
+  if (failed) fail('unavailable', `${failed} photo${failed === 1 ? '' : 's'} could not be removed. Try again.`);
+  const access = await ref.collection('access').get();
+  await Promise.all(access.docs.map(async (a) => {
+    const u = db().doc(`users/${a.id}`);
+    const data = (await u.get()).data();
+    if (!data) return;
+    const circles = (data.circles || []).filter((x) => x !== cid);
+    await u.set({ circles, ...(data.current === cid ? { current: circles[0] || FieldValue.delete() } : {}) }, { merge: true });
+  }));
+  await db().recursiveDelete(ref);
+  return { files: gone.length, kept: files.length - gone.length, people: access.size };
+}
 
 // ───────── Stripe tells us about payments ─────────
 function verified(raw, header, secret) {
@@ -165,6 +210,7 @@ async function applySubscription(sub, cidHint) {
   const md = sub.metadata || {};
   const cid = md.cid || cidHint;
   if (!cid) return;
+  if (!(await db().doc(`circles/${cid}`).get()).exists) return; // deleted circle: nothing to update
   const item = sub.items?.data?.[0] || {};
   // The Stripe account is shared with Yardage Book, so this webhook hears its payments too: act only on our own prices.
   const plan = planForPrice(item.price?.id);
@@ -212,12 +258,14 @@ const circleOf = (name) => (String(name).match(/^circles\/([A-Za-z0-9_-]{1,64})\
 export const usageAdd = onObjectFinalized({ region: STORAGE_REGION, bucket: BUCKET, serviceAccount: SA, maxInstances: 5 }, async (e) => {
   const cid = circleOf(e.data.name);
   if (!cid) return;
+  if (!(await db().doc(`circles/${cid}`).get()).exists) return; // a deleted circle's files going
   await db().doc(`circles/${cid}`).set({ usage: { bytes: FieldValue.increment(Number(e.data.size) || 0) } }, { merge: true });
   await recompute(cid);
 });
 export const usageRemove = onObjectDeleted({ region: STORAGE_REGION, bucket: BUCKET, serviceAccount: SA, maxInstances: 5 }, async (e) => {
   const cid = circleOf(e.data.name);
   if (!cid) return;
+  if (!(await db().doc(`circles/${cid}`).get()).exists) return; // a deleted circle's files going
   await db().doc(`circles/${cid}`).set({ usage: { bytes: FieldValue.increment(-(Number(e.data.size) || 0)) } }, { merge: true });
   await recompute(cid);
 });

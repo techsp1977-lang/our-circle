@@ -260,6 +260,13 @@ gcloud projects get-iam-policy our-circle-3da6a --flatten="bindings[].members" -
 
 The last line should list four roles: `datastore.user`, `eventarc.eventReceiver`, `run.invoker` and `storage.objectViewer`.
 
+Deleting a circle (Family settings → Circle → Delete this circle) runs in the same `billing` function, which also
+removes the circle's photo and video files. For that it needs to delete files in the photo bucket (and only there):
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://our-circle-3da6a.firebasestorage.app --member="serviceAccount:billing-fn@our-circle-3da6a.iam.gserviceaccount.com" --role="roles/storage.objectUser" --format=none
+```
+
 ### 6. Put the keys in place and deploy (about 8 min)
 Still in Cloud Shell:
 
