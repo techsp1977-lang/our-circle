@@ -3,6 +3,7 @@
 // Also the printable book export (#/book).
 import * as S from './store.js';
 import * as J from './jkey.js';
+import * as Study from './study.js';
 import { esc, icon, sheet, toast, confirmBox } from './ui.js';
 import { today, addDays, weekday, longDate, dayOfYear, shortDate, parse, toISO, monthName } from './dates.js';
 
@@ -221,6 +222,84 @@ async function passwordMenu(app, relock) {
   } catch (e) { toast(e?.message || 'That did not work. Try again.'); }
 }
 
+// ───────── impressions sent from Daily Study ─────────
+// Put sent text into a page: under "Impressions and promptings" (a blank page switches to the Spiritual
+// Impressions layout), otherwise the first writing box. The same text twice is added once, and an impression that
+// was edited and sent again (prev: what it said before) replaces the old one. True when the page changed.
+function putImpression(entry, text, prev = '', settings = {}) {
+  const written = entry.sections.some((s) => (s.text || '').trim() || (s.list || []).some((x) => x.trim()));
+  if (!written && entry.template !== 'spiritual') { entry.template = 'spiritual'; entry.sections = sectionsFrom('spiritual', settings).map(blank); }
+  if (entry.sections.some((s) => (s.text || '').includes(text))) return false;
+  const old = prev && entry.sections.find((s) => (s.text || '').includes(prev));
+  if (old) { old.text = old.text.replace(prev, () => text); return true; }
+  let sec = entry.sections.find((s) => s.title === 'Impressions and promptings') || entry.sections.find((s) => !s.list);
+  if (!sec) { sec = { title: 'Impressions and promptings', text: '' }; entry.sections.push(sec); }
+  sec.text = (sec.text || '').trim() ? sec.text.replace(/\s+$/, '') + '\n\n' + text : text;
+  return true;
+}
+
+// Collect what's waiting and save it to the journal. Runs when the app opens, when it comes back to the screen,
+// and when the journal opens. A note is erased from the mailbox only after it's saved. A locked journal that
+// hasn't been unlocked on this phone yet leaves everything waiting.
+let openPage = null;   // the journal page on screen: { ready, date(), take(note), forget(date) }
+let collecting = null; // one run at a time
+export function collectStudy(app) {
+  if (openPage && !openPage.ready) return Promise.resolve(); // that page collects once it has loaded
+  return (collecting ||= collect(app).catch((e) => { console.warn('Daily Study', e); }).finally(() => { collecting = null; }));
+}
+async function collect(app) {
+  const uid = app.state.uid;
+  if (!uid) return;
+  const settings = await journalSettings(uid);
+  if (!settings.study) return;
+  const key = settings.lock ? await J.deviceKey(uid) : null;
+  if (settings.lock && !key) return;
+  const code = await Study.savedCode(uid, key, settings);
+  if (!code) return;
+  let added = 0;
+  for (const n of await Study.waiting(code)) {
+    if (app.state.uid !== uid) return;
+    const d = n.date <= today() ? n.date : today(); // a lesson read ahead goes on today's page
+    if (openPage?.ready && openPage.date() === d) { if (!await openPage.take(n)) continue; }
+    else {
+      const e = await readEntry(uid, key, await S.get(entryPath(uid, d)));
+      if (e?.unreadable) continue;
+      const entry = e || { date: d, template: 'spiritual', sections: sectionsFrom('spiritual', settings).map(blank) };
+      entry.sections ||= [];
+      if (putImpression(entry, n.text, n.prev, settings)) {
+        const { sections, id, ...rest } = { ...entry, saved: true, updatedAt: Date.now() };
+        await S.set(entryPath(uid, d), key ? { ...rest, date: d, enc: await J.seal(key, entryPath(uid, d), { sections }) } : { ...rest, date: d, sections });
+      }
+      openPage?.forget(d);
+    }
+    await Study.received(code, [n.id]);
+    added++;
+  }
+  if (added) toast(added === 1 ? 'Added to your journal from Daily Study' : `Added ${added} impressions from Daily Study`, 4000);
+}
+
+// "Connect Daily Study" at the bottom of the journal: paste the code once.
+async function connectStudy(app, key, settings) {
+  const uid = app.state.uid, on = !!await Study.savedCode(uid, key, settings);
+  const r = await sheet({
+    title: 'Daily Study', submit: on ? 'Done' : 'Connect', danger: on ? 'Disconnect' : null, cancel: 'Not now',
+    intro: on ? 'Connected. Impressions you send from Daily Study are added to your journal when you open Our Circle.' : 'Impressions you send from Daily Study go straight into your journal.',
+    body: on ? '' : '<ol class="steps"><li>In Daily Study, write an impression and tap Our Circle journal.</li><li>Tap Copy code.</li><li>Come back here and paste it.</li></ol>',
+    fields: on ? [] : [{ name: 'code', label: 'Your code', required: true, placeholder: 'ds_…' }],
+  });
+  if (!r) return;
+  if (r.__danger) { const old = await Study.savedCode(uid, key, settings); await Study.saveCode(uid, key, ''); Study.stopped(old).catch(() => {}); settings.study = null; toast('Daily Study is disconnected.'); return; }
+  if (on) return;
+  const code = Study.cleanCode(r.code);
+  if (!code) { toast("That isn't a Daily Study code. Tap Copy code there, then paste it here.", 6000); return; }
+  try { await Study.waiting(code); }
+  catch (e) { toast(e.status === 404 ? "Daily Study doesn't know that code. Send an impression there first, then copy the code again." : 'Could not reach Daily Study. Check your connection and try again.', 7000); return; }
+  try { await Study.saveCode(uid, key, code); } catch (e) { toast('It could not be saved. Check your connection and try again.', 6000); return; }
+  settings.study = { on: true };
+  toast('Daily Study is connected.');
+  await collectStudy(app);
+}
+
 function sectionsFrom(tplKey, settings) {
   if (tplKey === 'custom' && settings?.custom?.length) return settings.custom.map((s) => ({ ...s }));
   return (TEMPLATES[tplKey] || TEMPLATES.daily).sections.map((s) => ({ ...s }));
@@ -282,7 +361,8 @@ function page(root, app, date, incoming = '') {
         e.saved = true;
       }
       if (label) label.textContent = hasText ? 'Saved' : '';
-    } catch (e) { if (label) label.textContent = 'Not saved. Check your connection.'; }
+      return true;
+    } catch (e) { if (label) label.textContent = 'Not saved. Check your connection.'; return false; }
   };
   const save = () => {
     dirty = true;
@@ -337,6 +417,7 @@ function page(root, app, date, incoming = '') {
         ${date !== t ? `<a class="linkish" href="#/journal">Go to today</a>` : ''}
         <a class="linkish" href="#/book">${icon('print', 15)} Make a printed book</a>
         ${key ? `<button class="linkish" data-act="jpw">${icon('lock', 15)} Journal password</button>` : `<button class="linkish" data-act="jlock">${icon('lock', 15)} Lock my journal</button>`}
+        <button class="linkish" data-act="study">${icon('book', 15)} ${settings.study ? 'Daily Study connected' : 'Connect Daily Study'}</button>
       </div>
       <p class="hint center pad-x swipe-hint">Swipe the page left or right to change days.</p>
       ${SR ? '' : '<p class="hint center pad-x">Tip: tap a box, then the microphone on your phone keyboard to speak your entry.</p>'}`;
@@ -365,6 +446,12 @@ function page(root, app, date, incoming = '') {
     if (e.target.closest('[data-act="layout"]')) editLayout();
     if (e.target.closest('[data-act="jlock"]')) { collect(); if (dirty) await doSave(); lockJournal(app, start); }
     if (e.target.closest('[data-act="jpw"]')) passwordMenu(app, start);
+    if (e.target.closest('[data-act="study"]')) {
+      const b = e.target.closest('[data-act="study"]');
+      await connectStudy(app, key, settings);
+      const now = root.querySelector('[data-act="study"]') || b;
+      now.innerHTML = `${icon('book', 15)} ${settings.study ? 'Daily Study connected' : 'Connect Daily Study'}`;
+    }
     const day = e.target.closest('a[href^="#/journal/"]');
     const m = day && day.getAttribute('href').match(/^#\/journal\/(\d{4}-\d{2}-\d{2})$/);
     if (m) { e.preventDefault(); showDay(m[1], m[1] > date ? 'right' : 'left'); }
@@ -466,33 +553,44 @@ function page(root, app, date, incoming = '') {
   root.addEventListener('input', onInput);
   root.addEventListener('change', onChange);
   root.addEventListener('click', onClick);
+  // Lets impressions from Daily Study land on the page while it's open.
+  const me = {
+    ready: false,
+    date: () => date,
+    forget: (d) => loaded.delete(d),
+    take: async (n) => {
+      if (entry.unreadable) return false;
+      collect();
+      if (putImpression(entry, n.text, n.prev, settings)) render();
+      return doSave();
+    },
+  };
+  openPage = me;
   // Open (or reopen after locking): get the key if the journal is locked, then load the day.
   const start = async () => {
+    me.ready = false;
     root.innerHTML = '<p class="pad muted">Opening your journal…</p>';
+    // If impressions are being saved right now, let that finish first so this page shows them.
+    if (collecting) await Promise.race([collecting, new Promise((res) => setTimeout(res, 3000))]);
     const k = await journalKey(root, st.uid);
     key = k.key; settings = k.settings; loaded.clear();
     entry = entryFor(date, await fetchDay(date));
     if (incoming) { addIncoming(incoming); incoming = ''; }
     render();
     prefetch();
+    me.ready = true;
+    if (openPage === me) collectStudy(app);
   };
-  // Put text sent from Daily Study into the page: under "Impressions and promptings" (a blank page switches to the
-  // Spiritual Impressions layout), otherwise the first writing box. Sending the same text twice adds it once.
+  // Text sent in the page's address (older copies of Daily Study).
   const addIncoming = (text) => {
     history.replaceState(null, '', `#/journal/${date}`);
     text = text.trim().slice(0, 5000);
-    if (!text || entry.unreadable) return;
-    const written = entry.sections.some((s) => (s.text || '').trim() || (s.list || []).some((x) => x.trim()));
-    if (!written && entry.template !== 'spiritual') { entry.template = 'spiritual'; entry.sections = sectionsFrom('spiritual', settings).map(blank); }
-    const sec = entry.sections.find((s) => s.title === 'Impressions and promptings') || entry.sections.find((s) => !s.list);
-    if (!sec) return;
-    if ((sec.text || '').includes(text)) return;
-    sec.text = (sec.text || '').trim() ? sec.text.replace(/\s+$/, '') + '\n\n' + text : text;
+    if (!text || entry.unreadable || !putImpression(entry, text, '', settings)) return;
     dirty = true; setTimeout(doSave, 0);
     toast('Added from Daily Study');
   };
   start();
-  return { destroy: () => { if (dirty && entry) doSave(); listening?.stop(); if (stopGoals) stopGoals();
+  return { destroy: () => { if (openPage === me) openPage = null; if (dirty && entry) doSave(); listening?.stop(); if (stopGoals) stopGoals();
     root.removeEventListener('touchstart', onTouchStart); root.removeEventListener('touchmove', onTouchMove); root.removeEventListener('touchend', onTouchEnd); root.removeEventListener('touchcancel', onTouchEnd); document.removeEventListener('keydown', onKey);
     root.removeEventListener('input', onInput); root.removeEventListener('change', onChange); root.removeEventListener('click', onClick); } };
 }

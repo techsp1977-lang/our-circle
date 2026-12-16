@@ -497,6 +497,9 @@ async function openCircle(cid, { smooth = false, name = '' } = {}) {
   return true;
 }
 
+// Impressions sent from Daily Study: into the journal when the app opens or comes back (journal.js).
+const collectStudy = () => { if (state.uid) VIEWS.journal().then((j) => j.collectStudy(app)).catch(() => {}); };
+
 // Watch the circle's family live. ready(): called once the page for it is drawn.
 function startCircle(cid, haveSnap, ready) {
   lastSeen = {}; openedAt = Date.now();
@@ -514,6 +517,7 @@ function startCircle(cid, haveSnap, ready) {
     countOpen();
     pushState(state.uid).then(() => app.emit()).catch(() => {});
     keepPushFresh(state.uid);
+    setTimeout(collectStudy, 1500);
     // Get the other screens' code ready, so the first tap on each is instant.
     setTimeout(async () => { for (const k of ['chats', 'album', 'calendar', 'me', 'journal', 'manage']) await VIEWS[k]().catch(() => {}); }, 1200);
     // Owners: quietly fix dates saved as plain events that are really birthdays (once the dates have loaded).
@@ -766,7 +770,7 @@ export async function start() {
     if (e.data?.type === 'updated') useUpdate();
   });
   // Coming back to the app: put the right number back on the Home Screen icon.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.ready) updateBadges(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.ready) { updateBadges(); collectStudy(); } });
   S.auth.onChange(async (user) => {
     stopSubs();
     if (view?.destroy) view.destroy();
