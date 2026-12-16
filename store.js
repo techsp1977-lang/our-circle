@@ -95,6 +95,7 @@ async function firebaseImpl() {
   try {
     db = F.initializeFirestore(app, {
       localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }),
+      ignoreUndefinedProperties: true, // a blank field is left out instead of making the whole save fail
     });
   } catch (e) { db = F.getFirestore(app); }
   const st = S.getStorage(app);

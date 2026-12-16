@@ -256,11 +256,11 @@ async function collect(app) {
   if (settings.lock && !key) return;
   const code = await Study.savedCode(uid, key, settings);
   if (!code) return;
-  let added = 0;
+  let added = 0, failed = 0;
   for (const n of await Study.waiting(code)) {
     if (app.state.uid !== uid) return;
     const d = n.date <= today() ? n.date : today(); // a lesson read ahead goes on today's page
-    if (openPage?.ready && openPage.date() === d) { if (!await openPage.take(n)) continue; }
+    if (openPage?.ready && openPage.date() === d) { if (!await openPage.take(n)) { failed++; continue; } }
     else {
       const e = await readEntry(uid, key, await S.get(entryPath(uid, d)));
       if (e?.unreadable) continue;
@@ -275,7 +275,8 @@ async function collect(app) {
     await Study.received(code, [n.id]);
     added++;
   }
-  if (added) toast(added === 1 ? 'Added to your journal from Daily Study' : `Added ${added} impressions from Daily Study`, 4000);
+  if (failed) toast("An impression from Daily Study couldn't be saved. It's still waiting; open your journal again to retry.", 7000);
+  else if (added) toast(added === 1 ? 'Added to your journal from Daily Study' : `Added ${added} impressions from Daily Study`, 4000);
 }
 
 // "Connect Daily Study" at the bottom of the journal: paste the code once.
@@ -319,7 +320,7 @@ function page(root, app, date, incoming = '') {
   };
   // A page that couldn't be decrypted on this phone is shown as such and never edited, so it can't be overwritten.
   const entryFor = (d, e) => (e?.unreadable ? { date: d, template: e.template || 'daily', sections: [], unreadable: true }
-    : e ? { ...e, sections: (e.sections || []).map((s) => ({ ...s, list: s.list ? [...s.list] : undefined })) }
+    : e ? { ...e, sections: (e.sections || []).map((s) => (s.list ? { ...s, list: [...s.list] } : { ...s })) }
     : { date: d, template: defTpl(), sections: sectionsFrom(defTpl(), settings).map(blank) });
   // The layout new pages start with; a retired one falls back to Daily Journal.
   const defTpl = () => { const t = settings.defaultTemplate; return TEMPLATES[t] || (t === 'custom' && settings.custom?.length) ? t : 'daily'; };
