@@ -39,7 +39,7 @@ export async function inviteLink(app, memberId, justAdded = null) {
   } catch (e) { toast('Copy the link above and text it.'); }
 }
 
-// Plan & billing: what the family has, how much storage is used, and buttons to choose a plan or manage it.
+// Plan & billing: what the family has, how much storage is used, and buttons to start the plan or manage it.
 function planSection(c) {
   const p = planState(c || {});
   const pct = Math.min(100, Math.round((p.used / p.limit) * 100));
@@ -47,7 +47,7 @@ function planSection(c) {
   const line = p.plan === 'trial' ? `${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'} left, ends ${date(p.until)}`
     : p.plan === 'gift' ? 'A gift from the Our Circle team'
     : p.active ? `${p.status === 'past_due' ? 'Payment due' : 'Renews'} ${date(p.until - 3 * 864e5)}`
-    : `${p.name}. Choose a plan to keep sharing photos and videos.`;
+    : `${p.name}. Start the family plan to keep sharing photos and videos.`;
   return `<section class="block">
     <div class="row-head"><h2>Plan &amp; billing</h2></div>
     <div class="card plan-card">
@@ -55,43 +55,27 @@ function planSection(c) {
       <div class="plan-usage"><span class="progress ${pct >= 90 ? 'warn' : ''}" role="progressbar" aria-label="Storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${Math.max(pct, 1)}%"></i></span>
         <small class="muted">${fmtGB(p.used)} of ${fmtGB(p.limit)} used for photos and videos</small></div>
       <div class="row-btns">
-        ${p.plan === 'gift' ? '' : p.paid && p.active ? `<button class="btn ghost grow" data-act="billing">Manage billing</button>${p.plan === 'family' ? '<button class="btn grow" data-act="billing">Get more storage</button>' : ''}`
-          : `<button class="btn grow" data-act="plans">Choose a plan</button>${p.paid ? '<button class="btn ghost grow" data-act="billing">Manage billing</button>' : ''}`}
+        ${p.plan === 'gift' ? '' : p.paid && p.active ? `<button class="btn ghost grow" data-act="billing">Manage billing</button>`
+          : `<button class="btn grow" data-act="plans">Start the family plan</button>${p.paid ? '<button class="btn ghost grow" data-act="billing">Manage billing</button>' : ''}`}
       </div>
       <p class="hint">One plan covers everyone in this circle. Only circle owners see this.</p>
     </div>
   </section>`;
 }
 
-export async function choosePlan(app, pick = 'family') {
-  let plan = pick;
-  const pending = sheet({
-    title: 'Choose a plan',
-    intro: 'Yearly, for the whole family. Cancel any time from Manage billing.',
-    body: `<div class="plan-pick">${['family', 'plus'].map((k) => `<label class="plan-opt" for="plan_${k}"><input type="radio" name="plan" id="plan_${k}" value="${k}" ${k === pick ? 'checked' : ''}>
-        <span><b>${PLANS[k].name}</b> <span class="price">${PLANS[k].price}</span><small>${esc(PLANS[k].blurb)}</small></span></label>`).join('')}</div>`,
+export async function choosePlan(app) {
+  const P = PLANS.family;
+  const ok = await sheet({
+    title: 'Start the family plan',
+    intro: 'One price for the whole family. Cancel any time from Manage billing.',
+    body: `<div class="plan-pick"><div class="plan-opt"><span><b>${P.name}</b> <span class="price">${P.price}</span><small>${esc(P.blurb)}</small></span></div></div>`,
     submit: 'Continue to payment',
     fields: [],
   });
-  // The sheet is on screen now; remember the choice as it's tapped (the sheet is gone by the time it resolves).
-  [...document.querySelectorAll('.sheet-wrap')].at(-1)?.addEventListener('change', (e) => { if (e.target.name === 'plan') plan = e.target.value; });
-  if (!(await pending)) return;
+  if (!ok) return;
   toast('Opening secure checkout…', 8000);
-  try { location.href = (await S.callFn('billing', { action: 'checkout', cid: app.state.cid, plan })).url; }
+  try { location.href = (await S.callFn('billing', { action: 'checkout', cid: app.state.cid, plan: 'family' })).url; }
   catch (e) { toast(e?.message || "Checkout couldn't open. Try again."); }
-}
-
-// More storage: a family already paying for Family switches to Family Plus in Stripe's billing page (paying only
-// the difference for the rest of the year); a family on the free trial picks a plan, with Family Plus selected.
-export async function upgradeStorage(app) {
-  const p = planState(app.state.circle || {});
-  if (p.paid && p.active) {
-    toast('Opening billing…', 6000);
-    try { location.href = (await S.callFn('billing', { action: 'portal', cid: app.state.cid })).url; }
-    catch (er) { toast(er?.message || "Billing couldn't open. Try again."); }
-    return;
-  }
-  return choosePlan(app, 'plus');
 }
 
 export function mount(root, app) {

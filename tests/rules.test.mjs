@@ -163,7 +163,7 @@ test('attack: member deletes someone else\'s upload, or labels an upload as some
 });
 
 test('attack: an organizer gives their family a plan, unpauses uploads or shrinks their storage use', async () => {
-  await assertFails(updateDoc(doc(as('uA'), C), { billing: { plan: 'plus', until: null } }));
+  await assertFails(updateDoc(doc(as('uA'), C), { billing: { plan: 'gift', until: null } }));
   await assertFails(updateDoc(doc(as('uA'), C), { paused: null }));
   await assertFails(updateDoc(doc(as('uA'), C), { usage: { bytes: 0 } }));
   await assertFails(updateDoc(doc(as('uA'), C), { createdAt: Date.now() + 9e10 }));

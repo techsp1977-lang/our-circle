@@ -1,10 +1,9 @@
 // Plans and payments (Stripe), storage use, and the owner's Admin numbers.
 //
-//   Family       $49/yr   50 GB of photos and videos
-//   Family Plus  $99/yr  200 GB
+//   One plan: $59.99/yr per family, 25 GB of photos and videos
 //   New circles get a 30-day trial. The owner can give any circle a free plan (gift).
 //
-// circles/{cid}.billing  { plan: 'family'|'plus'|'gift', status, until (ms, null = no end), customer, sub, by }
+// circles/{cid}.billing  { plan: 'family'|'gift', status, until (ms, null = no end), customer, sub, by }
 // circles/{cid}.usage    { bytes }   kept up to date by the storage triggers below
 // payments/{invoice}     { cid, plan, amount (cents), currency, paidAt, refunded }   server-only
 // _server/billing        { enforce: true|false }   nothing is limited until the owner turns this on
@@ -31,15 +30,13 @@ const STORAGE_REGION = 'us-east1';
 const DAY = 864e5, GB = 1024 ** 3;
 export const TRIAL_DAYS = 30;
 export const PLANS = {
-  family: { name: 'Family', price: 4900, limit: 50 * GB },
-  plus: { name: 'Family Plus', price: 9900, limit: 200 * GB },
-  gift: { name: 'Gift', price: 0, limit: 200 * GB },
+  family: { name: 'Family plan', price: 5999, limit: 25 * GB },
+  gift: { name: 'Gift', price: 0, limit: 25 * GB },
 };
 
 const STRIPE_KEY = defineSecret('STRIPE_SECRET_KEY');
 const STRIPE_WEBHOOK = defineSecret('STRIPE_WEBHOOK_SECRET');
-const PRICE_FAMILY = defineString('STRIPE_PRICE_FAMILY', { description: 'Stripe price ID for Family ($49/yr), starts with price_' });
-const PRICE_PLUS = defineString('STRIPE_PRICE_PLUS', { description: 'Stripe price ID for Family Plus ($99/yr), starts with price_' });
+const PRICE_FAMILY = defineString('STRIPE_PRICE_FAMILY', { description: 'Stripe price ID for the family plan ($59.99/yr), starts with price_' });
 const OWNERS = defineString('OWNER_EMAILS', { description: 'Email(s) that can open Admin, comma-separated' });
 const STRIPE_API = process.env.STRIPE_API_BASE || 'https://api.stripe.com/v1'; // a stand-in is used only in tests
 
@@ -66,15 +63,15 @@ async function stripe(path, params, method = 'POST') {
   if (!res.ok) { console.warn('stripe error', res.status, j?.error?.message); fail('unavailable', "The payment service didn't answer. Try again."); }
   return j;
 }
-// Our Circle's own setup for Stripe's billing page, so families see only the two Our Circle plans (the
-// account's default billing page belongs to Yardage Book, which lists its own plans). Made once, kept in
-// _server/billing, and made again if the price IDs change.
+// Our Circle's own setup for Stripe's billing page, so families can change their card,
+// see invoices or cancel, under Our Circle's name (the account's default billing page belongs to Yardage Book). Made once, kept in
+// _server/billing, and made again if CONFIG_V or the price ID changes.
+const CONFIG_V = 2;
 async function portalConfig() {
   const ref = db().doc('_server/billing');
-  const fam = PRICE_FAMILY.value(), plus = PRICE_PLUS.value();
+  const fam = PRICE_FAMILY.value(); // a different price ID also means a move between Stripe's test and live modes
   const cur = (await ref.get()).data()?.portalConfig;
-  if (cur?.id && cur.family === fam && cur.plus === plus) return cur.id;
-  const [pf, pp] = await Promise.all([stripe(`/prices/${fam}`, null, 'GET'), stripe(`/prices/${plus}`, null, 'GET')]);
+  if (cur?.id && cur.v === CONFIG_V && cur.family === fam) return cur.id;
   const c = await stripe('/billing_portal/configurations', {
     business_profile: { headline: 'Our Circle family plan' },
     features: {
@@ -82,17 +79,24 @@ async function portalConfig() {
       invoice_history: { enabled: 'true' },
       customer_update: { enabled: 'true', allowed_updates: ['email'] },
       subscription_cancel: { enabled: 'true', mode: 'at_period_end' },
-      subscription_update: {
-        enabled: 'true', default_allowed_updates: ['price'], proration_behavior: 'create_prorations',
-        products: [{ product: pf.product, prices: [fam] }, { product: pp.product, prices: [plus] }],
-      },
     },
   });
-  await ref.set({ portalConfig: { id: c.id, family: fam, plus, at: Date.now() } }, { merge: true });
+  await ref.set({ portalConfig: { id: c.id, v: CONFIG_V, family: fam, at: Date.now() } }, { merge: true });
   return c.id;
 }
 
-const planForPrice = (pid) => (pid && pid === PRICE_PLUS.value() ? 'plus' : pid && pid === PRICE_FAMILY.value() ? 'family' : null);
+const planForPrice = (pid) => (pid && pid === PRICE_FAMILY.value() ? 'family' : null);
+// Checkout only opens if the Stripe price is what the app shows: $59.99, in dollars, once a year.
+let priceOk = '';
+async function checkPrice(pid) {
+  if (priceOk === pid) return;
+  const p = await stripe(`/prices/${pid}`, null, 'GET');
+  if (p.unit_amount !== PLANS.family.price || p.currency !== 'usd' || p.recurring?.interval !== 'year' || (p.recurring.interval_count ?? 1) !== 1) {
+    console.error('STRIPE_PRICE_FAMILY is not $59.99 a year: checkout is closed');
+    fail('failed-precondition', 'Payments are not set up yet.');
+  }
+  priceOk = pid;
+}
 
 // ───────── who may do what ─────────
 async function circleAdmin(req, cid) {
@@ -114,11 +118,11 @@ export const billing = onCall({ region: 'us-central1', cors: EMULATOR ? true : [
   switch (d.action) {
     case 'checkout': {
       const uid = await circleAdmin(req, d.cid);
-      if (!['family', 'plus'].includes(d.plan)) fail('invalid-argument', 'Pick Family or Family Plus.');
-      const price = d.plan === 'plus' ? PRICE_PLUS.value() : PRICE_FAMILY.value();
+      const price = PRICE_FAMILY.value();
       if (!price) fail('failed-precondition', 'Payments are not set up yet.');
+      await checkPrice(price);
       const c = (await db().doc(`circles/${d.cid}`).get()).data() || {};
-      const meta = { cid: d.cid, uid, plan: d.plan };
+      const meta = { cid: d.cid, uid, plan: 'family' };
       const p = {
         mode: 'subscription', client_reference_id: d.cid, allow_promotion_codes: 'true',
         line_items: { 0: { price, quantity: 1 } }, metadata: meta, subscription_data: { metadata: meta },
@@ -425,7 +429,7 @@ export const admin = onCall({ region: 'us-central1', cors: EMULATOR ? true : [AP
   const now = Date.now();
   const year = new Date(new Date().getFullYear(), 0, 1).getTime();
   const [circles, pays, cfg] = await Promise.all([db().collection('circles').get(), db().collection('payments').get(), db().doc('_server/billing').get()]);
-  const counts = { total: 0, family: 0, plus: 0, gift: 0, trial: 0, lapsed: 0 };
+  const counts = { total: 0, family: 0, gift: 0, trial: 0, lapsed: 0 };
   const rows = [];
   const names = {};
   circles.forEach((s) => {
@@ -444,7 +448,7 @@ export const admin = onCall({ region: 'us-central1', cors: EMULATOR ? true : [AP
   rows.sort((a, b) => b.bytes - a.bytes);
   return {
     at: now, enforce: !!cfg.data()?.enforce, counts, ytdCents: ytd, last30Cents: last30, paidCirclesYtd,
-    arrCents: counts.family * PLANS.family.price + counts.plus * PLANS.plus.price,
+    arrCents: counts.family * PLANS.family.price,
     storageBytes: rows.reduce((a, r) => a + r.bytes, 0),
     circles: rows,
     payments: payments.sort((a, b) => b.paidAt - a.paidAt).slice(0, 50).map((p) => ({ ...p, circle: names[p.cid] || p.cid })),

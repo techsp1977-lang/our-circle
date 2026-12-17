@@ -5,7 +5,7 @@ import { esc, icon, toast, confirmBox } from './ui.js';
 import { PLANS, fmtGB, money } from './plans.js';
 
 const date = (ms) => (ms ? new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
-const PLAN_LABEL = { family: 'Family', plus: 'Family Plus', gift: 'Gift', trial: 'Trial', lapsed: 'Ended', 'trial-over': 'Trial ended' };
+const PLAN_LABEL = { family: 'Family plan', gift: 'Gift', trial: 'Trial', lapsed: 'Ended', 'trial-over': 'Trial ended' };
 
 export function mount(root) {
   let data = null, busy = false;
@@ -25,7 +25,7 @@ export function mount(root) {
       <section class="block stats">
         ${tile('Revenue this year', money(data.ytdCents), `${data.paidCirclesYtd} circle${data.paidCirclesYtd === 1 ? '' : 's'} paid`)}
         ${tile('Last 30 days', money(data.last30Cents))}
-        ${tile('Circles bought', String(c.family + c.plus), `${c.family} Family · ${c.plus} Family Plus`)}
+        ${tile('Circles bought', String(c.family))}
         ${tile('Yearly revenue (current plans)', money(data.arrCents))}
         ${tile('All circles', String(c.total), `${c.trial || 0} on trial · ${c.gift || 0} gifts · ${c.lapsed || 0} ended`)}
         ${tile('Photos & videos stored', fmtGB(data.storageBytes))}
@@ -40,8 +40,8 @@ export function mount(root) {
         <div class="row-head"><h2>Circles</h2><button class="linkish" data-act="recount">Recount storage</button></div>
         <div class="card list">${data.circles.map((r) => `<div class="li">
           <span class="li-main"><span class="li-title">${esc(r.name || r.cid)}</span>
-            <span class="li-sub">${esc(PLAN_LABEL[r.plan] || r.plan)}${r.until ? ` · ${r.plan === 'trial' ? 'trial ends' : r.plan === 'lapsed' || r.plan === 'trial-over' ? 'ended' : 'renews'} ${date(r.plan === 'family' || r.plan === 'plus' ? r.until - 3 * 864e5 : r.until)}` : ''} · ${fmtGB(r.bytes)} of ${fmtGB(r.limit)} · started ${date(r.createdAt)}</span></span>
-          ${r.plan === 'gift' ? `<button class="btn sm ghost" data-act="ungift" data-cid="${esc(r.cid)}">Remove gift</button>` : r.plan === 'family' || r.plan === 'plus' ? '' : `<button class="btn sm ghost" data-act="gift" data-cid="${esc(r.cid)}">Give free plan</button>`}
+            <span class="li-sub">${esc(PLAN_LABEL[r.plan] || r.plan)}${r.until ? ` · ${r.plan === 'trial' ? 'trial ends' : r.plan === 'lapsed' || r.plan === 'trial-over' ? 'ended' : 'renews'} ${date(r.plan === 'family' ? r.until - 3 * 864e5 : r.until)}` : ''} · ${fmtGB(r.bytes)} of ${fmtGB(r.limit)} · started ${date(r.createdAt)}</span></span>
+          ${r.plan === 'gift' ? `<button class="btn sm ghost" data-act="ungift" data-cid="${esc(r.cid)}">Remove gift</button>` : r.plan === 'family' ? '' : `<button class="btn sm ghost" data-act="gift" data-cid="${esc(r.cid)}">Give free plan</button>`}
         </div>`).join('')}</div>
         <p class="hint">Stripe's own dashboard has the full picture (taxes, payouts, refunds). These numbers come from Stripe's notifications to Our Circle.</p>
       </section>`;

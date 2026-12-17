@@ -198,24 +198,24 @@ Then each person turns notifications on for each phone: **My page → Notificati
 
 ## Plans and payments (Stripe)
 
-**Plans:**
-- **Family:** $49 a year, with 50 GB for photos and videos.
-- **Family Plus:** $99 a year, with 200 GB.
+**One plan:** $59.99 a year per family, with 25 GB for photos and videos.
 - New circles get a 30-day free trial. The circle's organizer pays; everyone else joins free.
 - When a plan ends or storage is full, only new photo and video uploads pause. Everything else keeps working.
 - **Nothing is limited until you turn plans on** in Admin (`#/admin`).
 
 It uses the same Stripe account as Yardage Book (same business, EIN and bank), with its own products, webhook and key. Do everything in Stripe's **Test mode** first (the toggle at the top right of the Stripe dashboard), then repeat steps 1 to 4 in live mode when you're ready to charge.
 
-### 1. Stripe: create the two plans (5 min)
+### 1. Stripe: create the plan (3 min)
 1. Stripe → **Product catalog** → **Add product**.
-   - Name: `Our Circle Family`. Price: `49.00` USD, **Recurring**, **Yearly**. Save.
-2. Add another product.
-   - Name: `Our Circle Family Plus`. Price: `99.00` USD, Recurring, Yearly. Save.
-3. Open each product and copy its **price ID** (starts with `price_`). You'll paste both in step 6.
+   - Name: `Our Circle Family`. Price: `59.99` USD, **Recurring**, **Yearly**. Save.
+   - If the product is already there at an older price, open it, add the `59.99` yearly price and archive the old one.
+2. Open the product and copy the new **price ID** (starts with `price_`). You'll paste it in step 6.
+3. Archive `Our Circle Family Plus` if it exists.
+
+Checkout stays closed if the Stripe price isn't exactly $59.99 a year, so nobody is charged an amount the app didn't show.
 
 ### 2. Stripe: turn on the billing page (1 min)
-Our Circle makes its own setup for Stripe's billing page, listing only its two plans, the first time an organizer taps **Manage billing**. The account's default billing page stays as Yardage Book has it. Stripe only needs the billing page switched on once:
+Our Circle makes its own setup for Stripe's billing page, for changing cards, seeing invoices and cancelling, the first time an organizer taps **Manage billing**. The account's default billing page stays as Yardage Book has it. Stripe only needs the billing page switched on once:
 1. **Settings → Billing → Customer portal**.
 2. If there's an **Activate** (or **Activate test link**) button, click it. Otherwise it's already on.
 3. **Don't add the Our Circle products** to this default page. Our Circle handles its own.
@@ -225,12 +225,11 @@ Our Circle makes its own setup for Stripe's billing page, listing only its two p
 2. Set these permissions to **Write**:
    - Checkout Sessions
    - Customer portal
-3. Set these to **Read**:
-   - Subscriptions
    - Customers
+   - Subscriptions (deleting a circle pauses or ends its plan)
+3. Set this to **Read**:
    - Prices
 4. Create the key. Keep the page open, because you'll paste the key (`rk_…`) in step 6. Never paste it into a chat or a file.
-5. If checkout ever says it couldn't open, change **Customers** to **Write** on this key and try again.
 
 ### 4. Stripe: tell Our Circle about payments (3 min)
 1. **Developers → Webhooks → Add endpoint**.
@@ -281,9 +280,8 @@ npx --yes firebase-tools@15.34.2 deploy --only functions --project our-circle-3d
 ```
 
 - Each `secrets:set` asks for a value. Paste the `rk_…` key, then the `whsec_…` secret. Nothing shows as you paste; press Enter.
-- The deploy asks three questions:
-  - **STRIPE_PRICE_FAMILY:** the Family price ID.
-  - **STRIPE_PRICE_PLUS:** the Plus price ID.
+- The deploy asks two questions:
+  - **STRIPE_PRICE_FAMILY:** the $59.99 price ID.
   - **OWNER_EMAILS:** the email you sign into Our Circle with. That's who can open Admin.
 - It's done at **Deploy complete!** If it asks how many days to keep container images, press Enter.
 
@@ -294,11 +292,11 @@ Paste `firestore.rules` into Firestore → Rules and `storage.rules` into Storag
 1. Open **https://our-circle-3da6a.web.app/#/admin**. You'll see the numbers and the **Plans are OFF** switch. My page shows an **Admin** link from then on.
 2. Tap **Recount storage** once. It adds up the photos already stored.
 3. In **Circles**, tap **Give free plan** on your own family circles.
-4. As an organizer of a test circle: **Family settings → Plan & billing → Choose a plan**. Pay with Stripe's test card `4242 4242 4242 4242` (any future date, any 3 digits). Back in the app, the plan shows within a minute, and Admin shows the payment.
+4. As an organizer of a test circle: **Family settings → Plan & billing → Start the family plan**. Pay with Stripe's test card `4242 4242 4242 4242` (any future date, any 3 digits). Back in the app, the plan shows within a minute, and Admin shows the payment.
 
 ### 9. Going live
-1. Switch Stripe to live mode and repeat steps 1 to 4. You'll get live price IDs, a live restricted key and a live webhook secret.
-2. Repeat step 6, entering the live values. Delete `functions/.env.our-circle-3da6a` first if you want the deploy to ask for the price IDs again.
+1. Switch Stripe to live mode and repeat steps 1 to 4. You'll get a live price ID, a live restricted key and a live webhook secret.
+2. Repeat step 6, entering the live values. Delete `functions/.env.our-circle-3da6a` first if you want the deploy to ask for the price ID again.
 3. When you're ready, open **Admin → Plans → Turn on**.
 
 ## Updating the app later

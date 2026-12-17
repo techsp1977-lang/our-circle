@@ -178,9 +178,9 @@ function planNotice(app) {
   if (!st.billingOn) return '';
   const admin = app.isAdmin(), p = planState(c);
   let text = '', btn = '';
-  if (c.paused) { text = pausedText(c, admin); btn = admin ? (c.paused === 'storage' ? 'Get more storage' : 'Choose a plan') : ''; }
-  else if (admin && p.plan === 'trial' && p.daysLeft <= 7) { text = `Your family's free trial ends in ${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'}. Choose a plan to keep sharing photos and videos.`; btn = 'Choose a plan'; }
-  else if (admin && p.active && p.used >= p.limit * 0.9) { text = `Storage is almost full: ${fmtGB(p.used)} of ${fmtGB(p.limit)} used.`; btn = p.plan === 'family' ? 'Get more storage' : ''; }
+  if (c.paused) { text = pausedText(c, admin); btn = admin ? (c.paused === 'storage' ? '' : 'See the family plan') : ''; }
+  else if (admin && p.plan === 'trial' && p.daysLeft <= 7) { text = `Your family's free trial ends in ${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'}. Start the family plan to keep sharing photos and videos.`; btn = 'See the family plan'; }
+  else if (admin && p.active && p.used >= p.limit * 0.9) { text = `Storage is almost full: ${fmtGB(p.used)} of ${fmtGB(p.limit)} used. Deleting photos or videos you don't need makes room.`; }
   if (!text) return '';
   return `<section class="block"><div class="card plan-notice"><span>${icon('bell', 18)}</span><p>${esc(text)}</p>${btn ? `<a class="btn sm" href="#/manage">${esc(btn)}</a>` : ''}</div></section>`;
 }

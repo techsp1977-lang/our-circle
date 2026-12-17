@@ -1,10 +1,9 @@
-// Plans, as the app shows them. The server (functions/billing.js) has the same numbers and is what counts.
+// The one plan, as the app shows it. The server (functions/billing.js) has the same numbers and is what counts.
 const DAY = 864e5, GB = 1024 ** 3;
 export const TRIAL_DAYS = 30;
 export const PLANS = {
-  family: { name: 'Family', price: '$49/year', limit: 50 * GB, blurb: 'Everything in Our Circle for the whole family, with 50 GB for photos and videos (about 15,000 photos).' },
-  plus: { name: 'Family Plus', price: '$99/year', limit: 200 * GB, blurb: 'The same, with 200 GB (about 60,000 photos, or lots of video).' },
-  gift: { name: 'Gift', price: 'Free', limit: 200 * GB, blurb: 'A free plan from the Our Circle team.' },
+  family: { name: 'Family plan', price: '$59.99/year', limit: 25 * GB, blurb: 'Everything in Our Circle for the whole family, with 25 GB for photos and videos (about 7,500 photos).' },
+  gift: { name: 'Gift', price: 'Free', limit: 25 * GB, blurb: 'A free plan from the Our Circle team.' },
 };
 
 // Where this circle stands: { plan, name, active, until, limit, used, daysLeft }
@@ -22,5 +21,5 @@ export const fmtGB = (b) => (b >= GB ? (b / GB).toFixed(b >= 10 * GB ? 0 : 1) + 
 export const money = (cents) => '$' + (Math.round(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // isOrganizer: the person reading can fix it themselves (in Family settings).
 export const pausedText = (c, isOrganizer) => (c?.paused === 'storage'
-  ? `Photo and video uploads are paused because this family's storage is full. ${isOrganizer ? 'You can move to a bigger plan in Family settings.' : 'A circle owner can move to a bigger plan.'}`
-  : `Photo and video uploads are paused until ${isOrganizer ? 'you choose' : 'a circle owner chooses'} a plan${isOrganizer ? ' in Family settings' : ''}. Everything else still works.`);
+  ? `Photo and video uploads are paused because this family's storage is full. Delete photos or videos you don\'t need from the Album to make room.`
+  : `Photo and video uploads are paused until ${isOrganizer ? 'you start' : 'a circle owner starts'} the family plan${isOrganizer ? ' in Family settings' : ''}. Everything else still works.`);
