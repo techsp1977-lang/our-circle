@@ -108,6 +108,11 @@ export function sheet({ title, intro = '', fields = [], submit = 'Save', danger 
     wrap.querySelector('[data-danger]')?.addEventListener('click', () => close({ __danger: true }));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
+      // The browser's "required" counts spaces as filled in: clear a spaces-only answer and ask again,
+      // so nobody saves a blank name.
+      const blank = [...form.querySelectorAll('input[required]:not([type=file]):not([type=checkbox]):not([type=radio]),textarea[required]')]
+        .find((x) => x.offsetParent && !x.value.trim());
+      if (blank) { blank.value = ''; blank.reportValidity(); return; }
       const out = {};
       fields.forEach((f) => {
         if (f.type === 'checks') out[f.name] = $$(`input[name="${f.name}"]:checked`, form).map((x) => x.value);

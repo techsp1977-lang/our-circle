@@ -121,7 +121,7 @@ export function mount(root, app) {
     if (!b) return;
     const id = b.dataset.id;
     switch (b.dataset.act) {
-      case 'add-event': editEvent(app, null, { type: 'trip' }); break;
+      case 'add-event': editEvent(app, null, { type: 'event' }); break;
       case 'switch': app.openSwitcher(); break;
       case 'edit-words': editWords(app); break;
       case 'next-saying': sayingShift++; render(); break;

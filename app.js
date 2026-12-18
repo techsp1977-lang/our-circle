@@ -321,6 +321,15 @@ function shell() {
   renderDemoBar();
   document.querySelector('.tabbar [data-switch]').onclick = () => app.openSwitcher();
   document.getElementById('menu-btn').onclick = openMenu;
+  // The floating ☰ sits over the page: step it aside while reading down the page, bring it back on any scroll up.
+  let lastY = scrollY;
+  addEventListener('scroll', () => {
+    const y = scrollY;
+    if (Math.abs(y - lastY) < 6) return;
+    document.body.classList.toggle('menu-tucked', y > lastY && y > 60 && !document.querySelector('.menu-wrap'));
+    lastY = y;
+  }, { passive: true });
+  addEventListener('hashchange', () => document.body.classList.remove('menu-tucked'));
 }
 
 // The ☰ menu: My page and Journal, plus family settings for organizers.

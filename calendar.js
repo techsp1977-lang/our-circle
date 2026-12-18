@@ -44,7 +44,7 @@ export function mount(root, app) {
   const onClick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.hasAttribute('data-add')) return editEvent(app, null, { type: 'trip' });
+    if (b.hasAttribute('data-add')) return editEvent(app, null, { type: 'event' });
     if (b.hasAttribute('data-copy')) return copyFromCircle(app, others);
     if (b.dataset.ev && !b.hasAttribute('data-readonly')) {
       const ev = app.state.events.find((x) => x.id === b.dataset.ev);

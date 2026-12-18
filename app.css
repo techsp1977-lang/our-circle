@@ -389,7 +389,7 @@ body[data-view="chat"] .demo-bar { display: none; }
 .bell { position: relative; }
 .badge { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--due-bg); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; border: 2px solid var(--bg-grouped); }
 .checkin-strip { padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); border-left: 4px solid var(--due-bg); }
-.cs-head { display: flex; align-items: center; gap: var(--space-2); color: var(--due-bg); }
+.cs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); color: var(--due-bg); }
 .cs-head b { color: var(--label); font-weight: var(--weight-semibold); white-space: nowrap; }
 .cs-head small { white-space: nowrap; }
 .cs-head small { margin-left: auto; color: var(--label-secondary); font-size: var(--text-footnote); }
@@ -433,7 +433,7 @@ body[data-view="chat"] .demo-bar { display: none; }
 /* ---------- every phone: narrow screens and big text ---------- */
 @media (max-width: 359px) {
   :root { --margin: 12px; }
-  .tabbar a span { font-size: 10px; }
+  .tabbar a span { font-size: 0.625rem; }
 }
 /* When the chart gets too narrow for its text (small phones, or large text settings), stack it:
    your household becomes a row across the top, everyone else below. */
@@ -533,7 +533,11 @@ body.arranging-photos .tabbar, body.arranging-photos .menu-btn { display: none; 
 @media (min-width: 768px) { .arrange-bar { left: calc(50% + var(--sidebar, 0px) / 2); } body.arranging-photos .tabbar { display: flex; pointer-events: none; opacity: .4; } }
 .viewer { position: fixed; inset: 0; z-index: 2100; background: #000; color: #fff; display: flex; flex-direction: column; }
 .viewer-top { display: flex; align-items: center; gap: var(--space-3); padding: calc(env(safe-area-inset-top) + 8px) var(--space-3) 8px; font-size: 15px; }
-.viewer-top > span { flex: 1; color: rgb(255 255 255 / .8); }
+.viewer-top > span { flex: 1 0 auto; color: rgb(255 255 255 / .8); white-space: nowrap; }
+.viewer-top [data-close] { margin-left: var(--space-3); } /* keep Close clear of Delete */
+.viewer-top .viewer-btn { flex: none; }
+.viewer-dl { min-width: 0; }
+.viewer-dl span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer-dl { color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; padding: 8px 12px; border-radius: 18px; background: rgb(255 255 255 / .14); }
 /* The photo or video always fits whole in the space under the top row, whatever its shape or the screen's. */
 .viewer-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; margin: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -544,7 +548,8 @@ body.arranging-photos .tabbar, body.arranging-photos .menu-btn { display: none; 
 /* A confirm box or message opened from the viewer (like Delete) shows above it. */
 body:has(.viewer) .sheet-wrap { z-index: 2200; }
 body:has(.viewer) #toast { z-index: 2300; }
-@media (pointer: coarse) { .viewer-btn.prev, .viewer-btn.next { display: none; } }
+/* Arrows show on phones too: swiping works, but the arrows tell a first-timer there are more photos. */
+@media (pointer: coarse) { .viewer-btn.prev, .viewer-btn.next { width: 40px; height: 40px; background: rgb(0 0 0 / .35); } }
 
 /* ---------- Album: waiting for the photo library, per-photo progress ---------- */
 .pick-wait { position: fixed; inset: 0; z-index: 2050; display: grid; place-items: center; background: rgb(0 0 0 / .25); padding: var(--space-5); }
@@ -749,6 +754,9 @@ body:has(.viewer) #toast { z-index: 2300; }
 .menu-btn { position: fixed; z-index: 35; top: calc(env(safe-area-inset-top) + 14px); right: max(12px, calc((100vw - 680px) / 2 + 12px)); width: 44px; height: 44px; border-radius: 50%; border: 0.5px solid var(--glass-border, var(--separator)); display: flex; align-items: center; justify-content: center; color: var(--label);
   background: var(--glass-bg, var(--card-bg)); -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) saturate(var(--glass-saturate, 1.6)); backdrop-filter: blur(var(--glass-blur, 16px)) saturate(var(--glass-saturate, 1.6)); box-shadow: var(--glass-shadow, 0 2px 10px rgba(0, 0, 0, 0.15)); }
 body[data-view="chat"] .menu-btn { display: none; }
+.menu-btn { transition: transform var(--dur-fast, .2s) var(--ease, ease), opacity var(--dur-fast, .2s) var(--ease, ease); }
+body.menu-tucked .menu-btn { transform: translateY(-72px); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .menu-btn { transition: opacity var(--dur-fast, .2s); } body.menu-tucked .menu-btn { transform: none; } }
 /* Room for the menu button beside each page's own header buttons. */
 body.has-menu #main > header.top, body.has-menu #main > * > header.top { padding-right: calc(var(--margin) + 52px); }
 .menu-wrap { position: fixed; inset: 0; z-index: 40; }
@@ -902,7 +910,7 @@ body.switching #main { opacity: 0.45; pointer-events: none; transition: opacity 
 .alert-list li > span { flex: 1; min-width: 0; }
 .alert-list li > .btn { flex: none; align-self: center; }
 .alert-list li .mute { margin-left: 6px; }
-.cs-head .cs-done { margin-left: 10px; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-weight: 600; }
+.cs-head .cs-done { margin-left: auto; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-weight: 600; }
 
 /* Month / Day / Year pickers (birthdays and anniversaries) */
 .mdy-field { border: 0; padding: 0; margin: 0; }
@@ -1003,8 +1011,8 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .album-new .btn { min-height: 46px; }
 /* A row of equal buttons (album): same height and corners whether filled or not; words never wrap. */
 .act-row { padding-top: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-2); }
-.act-row .btn { min-height: 50px; border-radius: var(--radius-md); padding: 0 var(--space-3); gap: 6px; white-space: nowrap; min-width: 0; }
-.act-row .btn span { overflow: hidden; text-overflow: ellipsis; }
+.act-row .btn { min-height: 50px; border-radius: var(--radius-md); padding: 6px var(--space-3); gap: 6px; white-space: normal; text-align: center; line-height: 1.15; min-width: 0; }
+.act-row .btn span { min-width: 0; } /* with Larger text a label wraps to two lines rather than being cut off */
 .act-row .btn .ic { flex: none; }
 /* Three or more on a phone: icon above a short word, like the photo buttons in Create album. */
 @media (max-width: 599px) {

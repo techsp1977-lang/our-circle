@@ -561,7 +561,7 @@ function viewer(list, start, onDelete = null) {
     const m = items[i];
     el.innerHTML = `
       <div class="viewer-top"><span>${i + 1} of ${items.length}</span>
-        <a class="viewer-dl" href="${esc(safeUrl(m.url))}" download="${esc(m.name || 'photo')}" target="_blank" rel="noopener">${icon('download', 16)} Original · ${fmtSize(m.size || 0)}</a>
+        <a class="viewer-dl" href="${esc(safeUrl(m.url))}" download="${esc(m.name || 'photo')}" target="_blank" rel="noopener">${icon('download', 16)}<span>Original · ${fmtSize(m.size || 0)}</span></a>
         ${onDelete ? `<button class="viewer-btn" data-del aria-label="Delete this ${mediaKind(m) === 'video' ? 'video' : 'photo'}">${icon('trash', 20)}</button>` : ''}
         <button class="viewer-btn" data-close aria-label="Close">${icon('x', 22)}</button></div>
       <div class="viewer-stage">${mediaKind(m) === 'video'

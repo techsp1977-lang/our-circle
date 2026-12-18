@@ -71,7 +71,7 @@ export async function editEvent(app, ev = null, defaults = {}) {
     danger: ev && canEdit(app, ev) ? 'Delete' : null,
     fields: [
       { name: 'type', label: 'What is it?', type: 'select', value: cur.type, options: TYPES.map((t) => ({ value: t.value, label: t.label })) },
-      { name: 'title', label: 'Title', value: cur.title || '', placeholder: 'Family trip · Cancún', hint: 'Optional for birthdays and anniversaries.' },
+      { name: 'title', label: 'Title', value: cur.title || '', placeholder: 'Sunday dinner · Grandma’s house', hint: 'Optional for birthdays and anniversaries.' },
       { name: 'ymd', label: 'Date', type: 'mdy', value: cur.date || '', hint: 'The year is optional.' },
       { name: 'date', label: 'Date (or first day)', type: 'date', value: cur.date || '', required: true },
       { name: 'endDate', label: 'Last day (for trips and multi-day events)', type: 'date', value: cur.endDate || '' },
