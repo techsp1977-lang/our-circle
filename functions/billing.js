@@ -5,7 +5,8 @@
 //
 // circles/{cid}.billing  { plan: 'family'|'gift', status, until (ms, null = no end), customer, sub, by }
 // circles/{cid}.usage    { bytes }   kept up to date by the storage triggers below
-// payments/{invoice}     { cid, plan, amount (cents), currency, paidAt, refunded }   server-only
+// payments/{invoice}     { cid, plan, amount (cents), currency, paidAt, refunded, customer, livemode }   server-only
+//                        Sandbox (test-mode) payments made before going live are left out of Admin's numbers.
 // _server/billing        { enforce: true|false }   nothing is limited until the owner turns this on
 // circles/{cid}.paused   'plan' | 'storage' | absent. Set only here. The storage rules read just this one field
 //                        (they can afford only a couple of lookups per upload), so new photo and video uploads
@@ -60,7 +61,12 @@ async function stripe(path, params, method = 'POST') {
     body: method === 'POST' ? form(params || {}) : undefined,
   });
   const j = await res.json().catch(() => ({}));
-  if (!res.ok) { console.warn('stripe error', res.status, j?.error?.message); fail('unavailable', "The payment service didn't answer. Try again."); }
+  if (!res.ok) {
+    console.warn('stripe error', res.status, j?.error?.message);
+    const e = new HttpsError('unavailable', "The payment service didn't answer. Try again.");
+    e.stripeStatus = res.status; e.stripeCode = j?.error?.code;
+    throw e;
+  }
   return j;
 }
 // Our Circle's own setup for Stripe's billing page, so families can change their card,
@@ -214,13 +220,19 @@ async function eachUser(uids, fn) {
   }));
 }
 const subLive = (b = {}) => b.sub && ['active', 'trialing', 'past_due', 'unpaid', 'incomplete'].includes(b.status);
+// Change a circle's subscription in Stripe. A subscription Stripe doesn't have (one from the sandbox, made before going
+// live, or already gone) has nothing to change, so the circle can still be deleted, restored or erased.
+async function subCall(sub, params, method) {
+  try { return await stripe(`/subscriptions/${sub}`, params, method); }
+  catch (e) { if (e.stripeStatus === 404 || e.stripeCode === 'resource_missing') { console.log('no such subscription in Stripe', sub); return null; } throw e; }
+}
 
 export async function trashCircle(cid, by, now = Date.now()) {
   const ref = db().doc(`circles/${cid}`);
   const c = (await ref.get()).data();
   const purgeAt = now + TRASH_DAYS * DAY;
   // A paid plan is paused (any renewal in the meantime isn't charged), not cancelled, so restoring brings it back.
-  if (subLive(c.billing)) await stripe(`/subscriptions/${c.billing.sub}`, { pause_collection: { behavior: 'void' } });
+  if (subLive(c.billing)) await subCall(c.billing.sub, { pause_collection: { behavior: 'void' } });
   await ref.set({ deleted: { at: now, by, purgeAt } }, { merge: true });
   const people = await moveAll(ref.collection('access'), ref.collection('trashedAccess'));
   await moveAll(ref.collection('invites'), ref.collection('trashedInvites'), (x) => !x.used);
@@ -246,7 +258,7 @@ export async function restoreCircle(cid) {
     trashed: (u.trashed || []).filter((t) => t.cid !== cid),
   }));
   await ref.set({ deleted: FieldValue.delete() }, { merge: true });
-  if (subLive(c.billing)) await stripe(`/subscriptions/${c.billing.sub}`, { pause_collection: '' }); // '' clears the pause
+  if (subLive(c.billing)) await subCall(c.billing.sub, { pause_collection: '' }); // '' clears the pause
   return { name: c.name, people: people.length };
 }
 
@@ -254,7 +266,7 @@ export async function restoreCircle(cid) {
 export async function purgeCircle(cid) {
   const c = (await db().doc(`circles/${cid}`).get()).data();
   if (!c?.deleted) return null;
-  if (subLive(c.billing)) await stripe(`/subscriptions/${c.billing.sub}`, null, 'DELETE');
+  if (subLive(c.billing)) await subCall(c.billing.sub, null, 'DELETE');
   return wipeCircle(cid);
 }
 
@@ -307,7 +319,7 @@ async function applySubscription(sub, cidHint) {
   if (!cid) return;
   if (!(await db().doc(`circles/${cid}`).get()).exists) return; // deleted circle: nothing to update
   const item = sub.items?.data?.[0] || {};
-  // The Stripe account is shared with Yardage Book, so this webhook hears its payments too: act only on our own prices.
+  // Act only on Our Circle's own price (anything else, like an old test price, is ignored).
   const plan = planForPrice(item.price?.id);
   if (!plan) return;
   const end = (sub.current_period_end || item.current_period_end || 0) * 1000;
@@ -315,14 +327,29 @@ async function applySubscription(sub, cidHint) {
   await db().doc(`circles/${cid}`).set({ billing: {
     plan, status: sub.status, until: alive ? (end || Date.now() + 365 * DAY) + 3 * DAY : Date.now() - 1,
     customer: sub.customer || null, sub: sub.id, by: md.uid || null, at: Date.now(),
+    ...(typeof sub.livemode === 'boolean' ? { livemode: sub.livemode } : {}),
   } }, { merge: true });
   await recompute(cid);
+}
+
+// The payment a refunded charge belongs to. Newer Stripe API versions leave the invoice off the charge, so match on
+// the customer and amount instead: the most recent payment of that amount, paid no later than the charge.
+async function paymentForCharge(o) {
+  if (o.invoice) { const ref = db().doc(`payments/${o.invoice}`); if ((await ref.get()).exists) return ref; }
+  if (!o.customer) return null;
+  const q = await db().collection('payments').where('customer', '==', o.customer).get();
+  const latest = (o.created || Date.now() / 1000) * 1000 + DAY;
+  const m = q.docs.filter((d) => d.data().amount === o.amount && (d.data().paidAt || 0) <= latest).sort((a, b) => b.data().paidAt - a.data().paidAt)[0];
+  return m?.ref || null;
 }
 
 export const stripeWebhook = onRequest({ region: 'us-central1', maxInstances: 3, memory: '256MiB', serviceAccount: SA, secrets: [STRIPE_KEY, STRIPE_WEBHOOK] }, async (req, res) => {
   if (req.method !== 'POST' || !verified(req.rawBody, req.get('stripe-signature'), STRIPE_WEBHOOK.value())) { res.status(400).send('bad signature'); return; }
   const ev = JSON.parse(req.rawBody.toString());
   const o = ev.data?.object || {};
+  // Only events from the same mode as the key (live with a live key, sandbox with a test key).
+  const liveKey = /^(rk|sk)_live_/.test(STRIPE_KEY.value() || '');
+  if (typeof ev.livemode === 'boolean' && ev.livemode !== liveKey) { res.json({ ok: true, skipped: 'other Stripe mode' }); return; }
   try {
     if (ev.type === 'checkout.session.completed' && o.subscription) {
       await applySubscription(await stripe(`/subscriptions/${o.subscription}`, null, 'GET'), o.client_reference_id);
@@ -339,10 +366,11 @@ export const stripeWebhook = onRequest({ region: 'us-central1', maxInstances: 3,
         cid: md.cid || null, plan,
         amount: o.amount_paid || 0, currency: o.currency || 'usd', paidAt: (o.status_transitions?.paid_at || o.created || Date.now() / 1000) * 1000,
         customer: o.customer || null, refunded: 0,
+        ...(typeof ev.livemode === 'boolean' ? { livemode: ev.livemode } : {}),
       }, { merge: true });
-    } else if (ev.type === 'charge.refunded' && o.invoice) {
-      const pay = db().doc(`payments/${o.invoice}`);
-      if ((await pay.get()).exists) await pay.set({ refunded: o.amount_refunded || 0 }, { merge: true });
+    } else if (ev.type === 'charge.refunded') {
+      const pay = await paymentForCharge(o);
+      if (pay) await pay.set({ refunded: o.amount_refunded || 0 }, { merge: true });
     }
     res.json({ ok: true });
   } catch (e) { console.error('webhook failed', ev.type, e.message); res.status(500).send('try again'); }
@@ -366,6 +394,10 @@ export const usageRemove = onObjectDeleted({ region: STORAGE_REGION, bucket: BUC
 });
 
 // ───────── Admin (the owner only) ─────────
+// Real (live) Stripe payments started on Dec 17, 2026. Payments and plans saved before then, without a livemode mark,
+// came from the sandbox and aren't money.
+export const LIVE_SINCE = Date.UTC(2026, 11, 17, 7); // Dec 17, 2026, midnight in Utah
+export const isLive = (x = {}, at = 0) => (typeof x.livemode === 'boolean' ? x.livemode : at >= LIVE_SINCE);
 export function planState(c, now = Date.now()) {
   const b = c.billing || {};
   if (b.plan && (b.until == null || b.until > now)) return { plan: b.plan, active: true, limit: PLANS[b.plan]?.limit ?? PLANS.family.limit, until: b.until ?? null };
@@ -435,12 +467,15 @@ export const admin = onCall({ region: 'us-central1', cors: EMULATOR ? true : [AP
   circles.forEach((s) => {
     const c = s.data(); const st = planState(c, now);
     names[s.id] = c.name || s.id;
+    if (c.deleted) return; // in the trash: not counted
+    // A family plan from the sandbox (before going live) isn't a paying circle.
+    const plan = st.plan === 'family' && !isLive(c.billing, c.billing?.at || 0) ? 'test' : st.plan;
     counts.total++;
-    const k = st.plan === 'trial-over' ? 'lapsed' : st.plan;
+    const k = plan === 'trial-over' ? 'lapsed' : plan;
     counts[k] = (counts[k] || 0) + 1;
-    rows.push({ cid: s.id, name: c.name || '', plan: st.plan, until: st.until, bytes: c.usage?.bytes || 0, limit: st.limit, createdAt: c.createdAt || 0 });
+    rows.push({ cid: s.id, name: c.name || '', plan, until: st.until, bytes: c.usage?.bytes || 0, limit: st.limit, createdAt: c.createdAt || 0 });
   });
-  const payments = pays.docs.map((p) => ({ id: p.id, ...p.data() }));
+  const payments = pays.docs.map((p) => ({ id: p.id, ...p.data() })).filter((p) => isLive(p, p.paidAt || 0));
   const net = (p) => (p.amount || 0) - (p.refunded || 0);
   const ytd = payments.filter((p) => p.paidAt >= year).reduce((a, p) => a + net(p), 0);
   const last30 = payments.filter((p) => p.paidAt >= now - 30 * DAY).reduce((a, p) => a + net(p), 0);
