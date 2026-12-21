@@ -781,6 +781,11 @@ body.has-menu #main > header.top, body.has-menu #main > * > header.top { padding
 .yr-top { display: flex; align-items: center; gap: 10px; }
 .yr-top .icon-btn { color: #fff; background: rgba(255, 255, 255, 0.14); }
 .yr-top .select-pill { color: #111; }
+/* A long song name shrinks to fit (ending in …) instead of running off the screen. */
+.yr-top #yr-music { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yr-top .grow { min-width: 0; }
+/* On phones the music button gets its own full-width line, so a family song's whole name shows. */
+@media (max-width: 559px) { .yr-top { flex-wrap: wrap; row-gap: 8px; } .yr-top #yr-music { flex: 1 1 100%; } }
 .yr-back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 14px 0 8px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff; font: 600 16px -apple-system, system-ui, sans-serif; cursor: pointer; }
 .yr-actions [hidden] { display: none; }
 /* Play / Pause (and Start over) on the first row; Full screen and Save video under it. */
