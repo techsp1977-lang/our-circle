@@ -2,7 +2,6 @@
 import * as S from './store.js';
 import { planState, fmtGB, pausedText } from './plans.js';
 import { mapHTML, drawMap, openHousehold } from './familymap.js';
-import { spaceHTML, drawSpace, diveOption } from './spaceview.js';
 import { pushCard, pushCardClick, cachedPush, enablePush, pushState, prepareKey } from './push.js';
 import { birthdayOf } from './birthdays.js';
 import { esc, icon, face, toast, sheet, listJoin, names, hhColor, hhVars, hhLight, why, familyTree } from './ui.js';
@@ -19,8 +18,7 @@ export function mount(root, app) {
   let journalDone = wroteOn === jday();
   let drawn = ''; // what's on screen now
   let sayingShift = 0; // tap the saying to see the next one
-  // 'space' (the family as deep space, the default), 'circles' (the classic bubble map) or 'list'.
-  let famView = (() => { try { return localStorage.getItem('oc-famview2') || (localStorage.getItem('oc-famview') === 'list' ? 'list' : 'space'); } catch (e) { return 'space'; } })();
+  let famView = (() => { try { return localStorage.getItem('oc-famview') || 'circles'; } catch (e) { return 'circles'; } })();
 
   // soft: an update arrived; leave the page alone if nothing on it changed.
   const render = (soft) => {
@@ -59,12 +57,11 @@ export function mount(root, app) {
           return `<button class="cs-chip" style="${hhVars(h)}" data-act="${single ? 'msg-member' : 'msg-household'}" data-id="${esc(single ? ppl[0].id : h.id)}">${names(h.name)}</button>`; }).join('')}</div>
       </div>` : ''}
       ${todays.length || due.length ? '</section>' : ''}
-      ${famView === 'space' ? `<section class="block fam-wrap" aria-label="Family circles">${spaceHTML(due.length > 0)}</section>` : famView === 'circles' ? `<section class="block fam-wrap" aria-label="Family circles">${mapHTML(due.length > 0)}</section>` : `<section class="block tree" aria-label="Family tree">
+      ${famView === 'circles' ? `<section class="block fam-wrap" aria-label="Family circles">${mapHTML(due.length > 0)}</section>` : `<section class="block tree" aria-label="Family tree">
         ${familyTree(st.households).map(({ h, depth }) => `<div class="tree-row" style="--depth:${Math.min(depth, 3)}">${householdCard(app, h, h.id === me.householdId)}</div>`).join('')
           || `<div class="card empty-card">${app.isAdmin() ? '<a href="#/manage">Add your family members</a> to see everyone here.' : 'No one else yet.'}</div>`}
       </section>`}
-      <p class="center fam-switch">${[['space', 'family', 'Space view'], ['circles', 'family', 'Classic circles'], ['list', 'users', 'Show as a list']].filter(([k]) => k !== famView)
-        .map(([k, ic, label]) => `<button class="linkish" data-act="famview" data-id="${k}">${icon(ic, 15)} ${label}</button>`).join('<span class="fam-sw-dot" aria-hidden="true">·</span>')}</p>
+      <p class="center fam-switch"><button class="linkish" data-act="famview" data-id="${famView === 'circles' ? 'list' : 'circles'}">${famView === 'circles' ? `${icon('users', 15)} Show as a list` : `${icon('family', 15)} Show as circles`}</button></p>
       <section class="block">
         <div class="row-btns compact">
           <button class="btn sm" data-act="everyone">${icon('users', 17)} Message everyone</button>
@@ -102,7 +99,6 @@ export function mount(root, app) {
     drawn = now;
     root.innerHTML = html;
     if (famView === 'circles') drawMap(app, root);
-    if (famView === 'space') drawSpace(app, root);
   };
 
   const onClick = async (e) => {
@@ -148,11 +144,11 @@ export function mount(root, app) {
         toast(`Cleared. You'll get a new nudge in ${app.checkinDays()} days if you haven't messaged them.`, 5000);
         render(); break;
       }
-      case 'hh-open': openHousehold(app, id, onClick, famView === 'space' ? diveOption(app, id) : null); break;
+      case 'hh-open': openHousehold(app, id, onClick); break;
       case 'year': import('./yearvideo.js').then((m) => m.openYearVideo(app)); break;
       case 'famview': {
         if (famView === id) break;
-        famView = id; try { localStorage.setItem('oc-famview2', id); } catch (er) {}
+        famView = id; try { localStorage.setItem('oc-famview', id); } catch (er) {}
         render();
         break;
       }

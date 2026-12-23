@@ -474,7 +474,7 @@ export function drawMap(app, root) {
 }
 
 // Tapping a circle: everyone in that household, with ways to reach them.
-export function openHousehold(app, hid, act, extra = null) {
+export function openHousehold(app, hid, act) {
   const st = app.state, h = app.household(hid);
   if (!h) return;
   const people = app.membersOf(hid), mine = hid === app.myMember()?.householdId;
@@ -490,13 +490,11 @@ export function openHousehold(app, hid, act, extra = null) {
     <div class="card list">${people.map((m) => `<div class="li">${face(m)}<span class="li-main"><span class="li-title">${esc(m.name)}${m.id === st.me ? ' (you)' : ''}</span></span>
       ${m.id === st.me ? `<button class="btn sm ghost" data-act="photo">${icon('camera', 14)} ${m.photo ? 'Change photo' : 'Add photo'}</button>` : `<button class="btn sm ghost" data-act="msg-member" data-id="${esc(m.id)}">${icon('chat', 14)} Message</button>`}</div>`).join('')}</div>
     ${people.length > 1 || (people.length === 1 && people[0].id !== st.me) ? `<button class="btn wide" data-act="${people.length > 1 ? 'msg-household' : 'msg-member'}" data-id="${esc(people.length > 1 ? hid : people[0].id)}">${icon('chat', 16)} Message ${people.length > 1 ? esc(h.name) : esc(people[0].name)}</button>` : ''}
-    ${extra ? `<button class="btn wide ghost" data-extra>${icon('family', 16)} ${esc(extra.label)}</button>` : ''}
   </div>`;
   document.body.appendChild(wrap);
   const close = () => wrap.remove();
   wrap.addEventListener('click', (e) => {
     if (e.target === wrap || e.target.closest('[data-x]')) return close();
-    if (extra && e.target.closest('[data-extra]')) { close(); extra.run(); return; }
     const b = e.target.closest('[data-act]');
     if (b) { close(); act({ target: b }); }
   });
