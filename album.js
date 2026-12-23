@@ -85,6 +85,8 @@ const big = (m) => safeUrl(m.display || m.url);
 
 function tile(m, cls = 'cover') {
   if (!m) return `<span class="${cls} empty">${icon('image', 28)}</span>`;
+  // A video with a still picture (the year video saves one) shows the picture, so the album doesn't open the video file.
+  if (mediaKind(m) === 'video' && m.thumb) return `<span class="${cls}"><img src="${esc(safeUrl(m.thumb))}" alt="" loading="lazy" decoding="async"><i class="play" aria-hidden="true">▶</i></span>`;
   if (mediaKind(m) === 'video') return `<span class="${cls}"><video src="${esc(safeUrl(m.url))}#t=0.5" muted playsinline preload="metadata"></video><i class="play" aria-hidden="true">▶</i></span>`;
   return `<span class="${cls}"><img src="${esc(small(m))}" alt="" loading="lazy" decoding="async"${m.w ? ` width="${+m.w}" height="${+m.h}"` : ''}></span>`;
 }
@@ -565,7 +567,7 @@ function viewer(list, start, onDelete = null) {
         ${onDelete ? `<button class="viewer-btn" data-del aria-label="Delete this ${mediaKind(m) === 'video' ? 'video' : 'photo'}">${icon('trash', 20)}</button>` : ''}
         <button class="viewer-btn" data-close aria-label="Close">${icon('x', 22)}</button></div>
       <div class="viewer-stage">${mediaKind(m) === 'video'
-        ? `<video src="${esc(safeUrl(m.url))}" controls playsinline autoplay></video>`
+        ? `<video src="${esc(safeUrl(m.url))}"${m.thumb ? ` poster="${esc(safeUrl(m.thumb))}"` : ''} controls playsinline autoplay></video>`
         : `<img src="${esc(big(m))}" alt="Photo ${i + 1} of ${items.length}">`}</div>
       ${i > 0 ? `<button class="viewer-btn prev" data-go="-1" aria-label="Previous">${icon('back', 24)}</button>` : ''}
       ${i < items.length - 1 ? `<button class="viewer-btn next" data-go="1" aria-label="Next">${icon('next', 24)}</button>` : ''}`;

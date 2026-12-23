@@ -796,7 +796,7 @@ export async function openYearVideo(app) {
       <div class="yr-ready-btns">
         <button class="btn" data-out="share">${icon('download', 16)} <span>Save to Photos</span></button>
         <button class="btn ghost" data-out="download">${icon('download', 16)} Download</button>
-        <button class="btn ghost" data-out="album">${icon('album', 16)} Put in family album</button>
+        <button class="btn ghost" data-out="album">${icon('album', 16)} <span>Put in family album</span></button>
       </div>
       <p class="yr-ready-note"></p>
     </div>
@@ -950,7 +950,9 @@ export async function openYearVideo(app) {
       dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
       const both = ac.createGain(); both.connect(dest); both.connect(ac.destination); recording.audioOut = both;
     }
-    const chunks = [], rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4.5e6 }); // sharp on a phone, small enough to text
+    // 3 Mbps: still sharp for photos on a phone or TV, and about a third smaller than before (a 3-minute video is
+    // about 70 MB), so it uploads to the album faster and costs less for the family to watch.
+    const chunks = [], rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3e6 });
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch (e) {}
     saveBtn.disabled = playBtn.disabled = true; status.textContent = 'Recording your video… keep this screen open.';
@@ -962,6 +964,7 @@ export async function openYearVideo(app) {
     const file = new File(chunks, `${(st.circle?.name || 'Our family').replace(/[^\w ]+/g, '').trim()} ${year}.${ext}`, { type: mime.split(';')[0] });
     if (!alive) return;
     setMade(file);
+    madePoster = await posterOf().catch(() => null);
     showReady();
   });
 
@@ -969,7 +972,18 @@ export async function openYearVideo(app) {
   // Each needs its own tap (iPhones only open the Share sheet straight from a tap), so the choices wait here.
   const ready = wrap.querySelector('.yr-ready'), readyNote = wrap.querySelector('.yr-ready-note');
   const canShareFile = (f) => { try { return !!navigator.canShare?.({ files: [f] }); } catch (e) { return false; } };
-  const setMade = (f) => { made = f; ready.hidden = true; readyNote.textContent = ''; };
+  const setMade = (f) => { made = f; madePoster = null; ready.hidden = true; readyNote.textContent = ''; };
+  // A still picture of the video (its first photo) for the album to show, so the album doesn't have to open the
+  // whole video file just to show its first frame.
+  let madePoster = null;
+  const posterOf = async () => {
+    if (!show || env.tainted) return null;
+    const ph = show.slides.find((x) => x.kind === 'photo'); // the first photo, halfway through its turn
+    const at = nowT; frame(ph ? ph.start + ph.dur / 2 : Math.min(4, show.total / 2));
+    const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.82));
+    frame(at);
+    return blob;
+  };
   const showReady = () => {
     if (!made) return;
     const mb = Math.max(1, Math.round(made.size / 1048576));
@@ -1004,17 +1018,30 @@ export async function openYearVideo(app) {
     const mine = old && (old.by === st.me || app.isAdmin());
     if (old && mine && !confirm(`Replace the video in the "${old.title || title}" album with this new one?`)) return;
     b.disabled = true;
-    const file = made, path = app.path(`media/${S.newId()}_${file.name.replace(/[^\w.\-]+/g, '_').slice(-80)}`);
+    const label = b.querySelector('span') || b, was = label.textContent;
+    const file = made, base = app.path(`media/${S.newId()}_`), path = base + file.name.replace(/[^\w.\-]+/g, '_').slice(-80);
+    const mb = (n) => (n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0);
+    let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch (e) {}
     try {
-      const url = await S.upload(path, file, (p) => { readyNote.textContent = `Uploading to the family album… ${Math.round(p * 100)}%`; }, { by: st.uid });
-      const media = [{ url, type: file.type, name: file.name, size: file.size }];
-      const id = await S.add(app.path('album'), { title, caption: '', by: st.me, at: Date.now(), media, yearVideo: year, videoPath: path });
+      readyNote.textContent = 'Starting the upload… keep this screen open until it finishes.';
+      // The still picture goes first (it's tiny), so the album can show the video right away.
+      const posterPath = madePoster ? base + 'poster.jpg' : '';
+      const thumb = posterPath ? await S.upload(posterPath, new File([madePoster], 'poster.jpg', { type: 'image/jpeg' }), null, { by: st.uid }).catch(() => '') : '';
+      const url = await S.upload(path, file, (p) => {
+        const pct = Math.round(p * 100);
+        label.textContent = `Uploading… ${pct}%`;
+        readyNote.textContent = `Uploading to the family album: ${mb(p * file.size)} of ${mb(file.size)} MB. Keep this screen open until it finishes.`;
+      }, { by: st.uid });
+      const media = [{ url, type: file.type, name: file.name, size: file.size, ...(thumb ? { thumb, w: W, h: H } : {}) }];
+      const id = await S.add(app.path('album'), { title, caption: '', by: st.me, at: Date.now(), media, yearVideo: year, videoPath: path, ...(thumb ? { posterPath } : {}) });
       if (old && mine) { // take the old one away, file and all
         await S.del(app.path('album/' + old.id)).catch(() => {});
         if (old.videoPath) await S.removeFile(old.videoPath).catch(() => {});
+        if (old.posterPath) await S.removeFile(old.posterPath).catch(() => {});
       }
       readyNote.innerHTML = `Added to the family album <b>${esc(title)}</b>${old && mine ? ', replacing the old video' : ''}. <a href="#/album/${encodeURIComponent(id)}" data-open-album>Open it</a>`;
     } catch (er) { console.warn(er); readyNote.textContent = "The upload didn't finish. Check your connection and try again."; }
+    lock?.release?.(); label.textContent = was;
     b.disabled = false;
   };
   wrap.querySelector('[data-mix]').addEventListener('click', () => {
