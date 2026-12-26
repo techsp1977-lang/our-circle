@@ -37,6 +37,8 @@ const app = {
   membersOf: (hid) => Object.values(state.members).filter((m) => m.householdId === hid).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
   household: (hid) => state.households.find((h) => h.id === hid),
   // 0 means check-in nudges are off; households in prefs.noCheckin never get one.
+  // The journal can be turned off in My page > Settings: it leaves the menu and the Family tab (pages are kept).
+  journalOn: () => state.prefs.journal !== false,
   checkinDays: () => (state.prefs.checkinDays === 0 ? 0 : Number(state.prefs.checkinDays) || DEFAULT_CHECKIN_DAYS),
   checkinMuted: (hid) => (state.prefs.noCheckin || []).includes(hid),
   async setCheckinMuted(hid, muted) {
@@ -337,7 +339,7 @@ function openMenu() {
   const btn = document.getElementById('menu-btn');
   if (document.querySelector('.menu-wrap')) { closeMenu(); return; }
   const here = document.body.dataset.view;
-  const items = [...MENU, ...(app.isAdmin() ? [['manage', 'Family settings', 'gear']] : app.runsAny() ? [['manage', 'Household settings', 'gear']] : [])];
+  const items = [...MENU.filter(([k]) => k !== 'journal' || app.journalOn()), ...(app.isAdmin() ? [['manage', 'Family settings', 'gear']] : app.runsAny() ? [['manage', 'Household settings', 'gear']] : [])];
   const wrap = document.createElement('div');
   wrap.className = 'menu-wrap';
   wrap.innerHTML = `<nav class="menu-pop" role="menu" aria-label="More">
@@ -508,6 +510,12 @@ async function openCircle(cid, { smooth = false, name = '' } = {}) {
 
 // Impressions sent from Daily Study: into the journal when the app opens or comes back (journal.js).
 const collectStudy = () => { if (state.uid) VIEWS.journal().then((j) => j.collectStudy(app)).catch(() => {}); };
+// Daily Study's "Connect Our Circle" opens #/journal/study/<code>. Keep the code (sign-in may come first) and go to
+// the journal, which asks once to connect it.
+{
+  const m = location.hash.match(/^#\/journal\/study\/(ds_[\w-]{32})/);
+  if (m) { try { localStorage.setItem('oc-study', m[1]); } catch (e) {} history.replaceState(null, '', location.pathname + location.search + '#/journal'); }
+}
 
 // Watch the circle's family live. ready(): called once the page for it is drawn.
 function startCircle(cid, haveSnap, ready) {
@@ -553,7 +561,7 @@ function startCircle(cid, haveSnap, ready) {
   subs.push(S.watchDoc(`circles/${cid}/chats/everyone`, (c) => { if (c) { state.chats.everyone = c; noticeNew([c]); } changed(); }));
   // Role changes (made an organizer, or stepped down) show up without reopening the app.
   subs.push(S.watchDoc(`circles/${cid}/access/${state.uid}`, (a) => { if (a && a.role !== state.access?.role) { state.access = a; changed(); } }));
-  subs.push(S.watchDoc(`users/${state.uid}`, (u) => { state.prefs = u?.prefs || {}; changed(); watchOthers(u?.circles || []); }));
+  subs.push(S.watchDoc(`users/${state.uid}`, (u) => { state.prefs = u?.prefs || {}; document.body.classList.toggle('no-journal', state.prefs.journal === false); changed(); watchOthers(u?.circles || []); }));
   subs.push(S.watchDoc('config/billing', (b) => { state.billingOn = !!b?.on; changed(); }));
   if (haveSnap) maybeReady();
 }

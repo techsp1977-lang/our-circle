@@ -84,13 +84,13 @@ export function mount(root, app) {
         return m === 11 || m === 0 ? `<section class="block"><button class="card yr-card" data-act="year">
           <span class="yr-card-ic" aria-hidden="true">🎬</span><span class="li-main"><span class="li-title">Watch our ${y}</span>
           <span class="li-sub">A 1, 3 or 5 minute video of the family's year, for the TV at your next gathering</span></span>${icon('next', 18)}</button></section>` : ''; })()}
-      <section class="block">
+      ${app.journalOn() ? `<section class="block">
         <a class="card link-card" href="#/journal">
           <span class="sq">${icon('book', 22)}</span>
           <span class="li-main"><span class="li-title">Today's journal page</span><span class="li-sub">${weekday(t)}, ${shortDate(t)} · ${journalDone ? 'written' : 'not written yet'}</span></span>
           ${icon('next', 18)}
         </a>
-      </section>
+      </section>` : ''}
       ${hasWords(app) ? '' : familyWords(app, t, sayingShift)}`;
     // The circles are drawn from these.
     const { usage, billing, ...circle } = st.circle || {};

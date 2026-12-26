@@ -104,18 +104,21 @@ export function mount(root, app) {
 
 
       <details class="block more-settings" ${moreOpen ? 'open' : ''}>
-        <summary>${icon('gear', 18)} <span>Settings</span><small>Check-in reminders, children's profiles, Face ID, Photos app, text size</small></summary>
+        <summary>${icon('gear', 18)} <span>Settings</span><small>Check-ins, journal, children's profiles, Face ID, Photos app, text size</small></summary>
       <section class="block">
-        <div class="row-head"><h2>Check-in reminders</h2></div>
+        <div class="row-head"><h2>Check-ins and journal</h2></div>
         <div class="card list">
           <div class="li"><span class="li-main"><span class="li-title">Check in with each household</span><span class="li-sub">A nudge on the Family tab when it's been this long</span></span>
             <label class="sr" for="ci">Check-in frequency</label>
             <select id="ci" class="select-pill">${[[3, 'Every 3 days'], [7, 'Weekly'], [14, 'Every 2 weeks'], [30, 'Monthly'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${v === days ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           ${days && others.length ? `<div class="li col"><span class="li-title">Check-in nudges for</span>
             ${others.map((h) => `<label class="check" for="nc_${esc(h.id)}"><input type="checkbox" id="nc_${esc(h.id)}" data-checkin="${esc(h.id)}" ${app.checkinMuted(h.id) ? '' : 'checked'}> <span>${esc(h.name)}</span></label>`).join('')}</div>` : ''}
-          <div class="li"><span class="li-main"><span class="li-title">Daily journal reminder</span><span class="li-sub">Adds a repeating reminder to your phone's calendar</span></span>
+          <div class="li"><span class="li-main"><span class="li-title">Journal</span><span class="li-sub">${app.journalOn() ? 'In the menu, and today\'s page on the Family tab' : 'Hidden. Your pages are kept; turn it back on any time.'}</span></span>
+            <label class="sr" for="jon">Journal</label>
+            <select id="jon" class="select-pill"><option value="on" ${app.journalOn() ? 'selected' : ''}>On</option><option value="off" ${app.journalOn() ? '' : 'selected'}>Off</option></select></div>
+          ${app.journalOn() ? `<div class="li"><span class="li-main"><span class="li-title">Daily journal reminder</span><span class="li-sub">Adds a repeating reminder to your phone's calendar</span></span>
             <label class="sr" for="jt">Reminder time</label><input id="jt" type="time" value="${esc(st.prefs.journalTime || '21:00')}" class="select-pill">
-            <button class="btn sm" data-act="ics">Add</button></div>
+            <button class="btn sm" data-act="ics">Add</button></div>` : ''}
         </div>
       </section>
       <section class="block">
@@ -234,6 +237,11 @@ export function mount(root, app) {
       await S.set(`users/${st.uid}`, { prefs: st.prefs }, true);
       toast(`${NOTIFY_KINDS.find((x) => x[0] === k)[1]}: ${on ? 'on' : 'off'}.`);
       return;
+    }
+    if (e.target.id === 'jon') {
+      const on = e.target.value === 'on';
+      await S.set(`users/${st.uid}`, { prefs: { ...st.prefs, journal: on } }, true);
+      toast(on ? 'The journal is back in the menu and on the Family tab.' : 'The journal is hidden. Your pages are kept.');
     }
     if (e.target.id === 'inapp') {
       await S.set(`users/${st.uid}`, { prefs: { ...st.prefs, inAppAlerts: e.target.value === 'on' } }, true);

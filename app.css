@@ -1270,3 +1270,5 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 /* Zooming a photo: the browser's own pinch and scroll stay out of it */
 .viewer-stage img { touch-action: none; transform-origin: 50% 50%; will-change: transform; }
 .viewer.zoomed .viewer-btn.prev, .viewer.zoomed .viewer-btn.next { opacity: 0; pointer-events: none; }
+/* Journal turned off (My page > Settings): out of the side bar too */
+body.no-journal .tabbar [data-tab="journal"] { display: none !important; }
