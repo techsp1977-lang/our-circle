@@ -27,17 +27,19 @@ const join = (a) => a.length <= 1 ? (a[0] || '') : a.length === 2 ? `${a[0]} & $
 async function gather(app, year) {
   const st = app.state;
   const inYear = (d) => String(d || '').startsWith(String(year));
-  // Every photo goes where it was taken, whichever album it's in: an album shared in January can hold December's
-  // photos. Albums from the year before and after are looked through too. A photo whose file doesn't say when it
-  // was taken goes on its album's date.
+  // Photos are placed in the year by when they were taken (or their album's date when the file doesn't say).
+  // Only the albums kept in this year (the year picked in the album, or for older albums the year of their date).
+  const yearOf = (p) => (Number.isInteger(p.year) ? p.year : Number((/^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : String(new Date(p.at).getFullYear())).slice(0, 4)));
   const near = (await S.getColl(app.path('album')).catch(() => []))
-    .filter((p) => Math.abs(new Date(p.at).getFullYear() - year) <= 1)
+    .filter((p) => !p.yearVideo && yearOf(p) === year)
     .map((p) => ({ title: p.title || 'Album', caption: p.caption || '', at: p.at, photos: (p.media || []).filter((m) => mediaKind(m) === 'image')
       .map((m) => ({ url: safeUrl(m.display || m.url), orig: safeUrl(m.url), taken: m.taken || '' })).filter((x) => x.url) }));
   await readTaken(near.flatMap((a) => a.photos.filter((x) => !x.taken && x.orig)));
   const albums = near.map((a) => {
-    const photos = a.photos.map((x) => ({ url: x.url, t: x.taken ? new Date(x.taken).getTime() || a.at : a.at }))
-      .filter((x) => new Date(x.t).getFullYear() === year).sort((x, y) => x.t - y.t);
+    // Every photo in the year's albums is used; one taken outside the year sits at the year's start or end.
+    const y0 = new Date(year, 0, 1, 12).getTime(), y1 = new Date(year, 11, 31, 12).getTime();
+    const photos = a.photos.map((x) => ({ url: x.url, t: Math.min(y1, Math.max(y0, x.taken ? new Date(x.taken).getTime() || a.at : a.at)) }))
+      .sort((x, y) => x.t - y.t);
     return { title: a.title, caption: a.caption, at: photos[0]?.t || a.at, photos };
   }).filter((a) => a.photos.length).sort((a, b) => a.at - b.at);
   const days = [];
@@ -1033,7 +1035,7 @@ export async function openYearVideo(app) {
         readyNote.textContent = `Uploading to the family album: ${mb(p * file.size)} of ${mb(file.size)} MB. Keep this screen open until it finishes.`;
       }, { by: st.uid });
       const media = [{ url, type: file.type, name: file.name, size: file.size, ...(thumb ? { thumb, w: W, h: H } : {}) }];
-      const id = await S.add(app.path('album'), { title, caption: '', by: st.me, at: Date.now(), media, yearVideo: year, videoPath: path, ...(thumb ? { posterPath } : {}) });
+      const id = await S.add(app.path('album'), { title, caption: '', by: st.me, at: Date.now(), media, yearVideo: year, year, videoPath: path, ...(thumb ? { posterPath } : {}) });
       if (old && mine) { // take the old one away, file and all
         await S.del(app.path('album/' + old.id)).catch(() => {});
         if (old.videoPath) await S.removeFile(old.videoPath).catch(() => {});

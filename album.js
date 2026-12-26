@@ -8,6 +8,10 @@ import { shortDate, longDate, toISO, today, parse } from './dates.js';
 // shared. The date sets "at" (noon that day), so albums sort by when things happened and the year video finds them.
 const atFor = (iso) => parse(iso).getTime() + 12 * 3600e3;
 const dayOf = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : toISO(new Date(p.at)));
+// Which year an album belongs to: the year it was made for (picked at the top of the album), or for albums from
+// before years could be picked, the year of its date. The year video uses only that year's albums.
+export const albumYear = (p) => (Number.isInteger(p?.year) ? p.year : Number(dayOf(p).slice(0, 4)));
+const thisYear = () => Number(today().slice(0, 4));
 const dayText = (p) => { const d = dayOf(p); return d.slice(0, 4) === today().slice(0, 4) ? shortDate(d) : longDate(d); };
 import { pickMedia, startBatch, progressCard, MAX_PICK } from './photos.js';
 import { pausedText, planState, fmtGB } from './plans.js';
@@ -104,62 +108,79 @@ function storageBar(app) {
     ${note ? `<p class="storage-note">${esc(note)}</p>` : ''}
   </div></section>`;
 }
-const gridShown = {}; // how many albums were showing, per circle
+// The albums are kept by year: a row of years at the top (every year with albums, this year, and in December next
+// year too, so the family can start next year's albums), and only the chosen year's albums below it.
+const yearShown = {}; // the year picked, per circle
 function grid(root, app) {
   const st = app.state;
-  const cid = st.cid, PAGE = 24;
-  let shown = gridShown[cid] || PAGE;
-  const query = () => [`circles/${cid}/album`, { orderBy: ['at', 'desc'], limit: shown }];
-  let posts = S.lastColl(...query()) || [], loaded = posts.length > 0, drawn = '';
-  let render = () => {
+  const cid = st.cid, path = `circles/${cid}/album`;
+  const keyY = 'oc-album-yr-' + cid;
+  let first = thisYear();
+  const years = () => { const y = thisYear(), out = []; for (let k = Math.min(first, y); k <= y; k++) out.push(k); if (new Date().getMonth() === 11) out.push(y + 1); return out; };
+  let yr = yearShown[cid] ?? (() => { try { return Number(localStorage.getItem(keyY)) || 0; } catch (e) { return 0; } })();
+  if (!years().includes(yr)) yr = thisYear();
+  // Two lists make up a year: albums made for it, and older albums (from before years could be picked) dated in it.
+  const qMade = () => [path, { where: [['year', '==', yr]] }];
+  const qDated = () => [path, { where: [['at', '>=', new Date(yr, 0, 1).getTime()], ['at', '<', new Date(yr + 1, 0, 1).getTime()]], orderBy: ['at', 'desc'] }];
+  let made = S.lastColl(...qMade()), dated = S.lastColl(...qDated()), drawn = '';
+  const posts = () => {
+    const seen = new Map();
+    [...(made || []), ...(dated || [])].forEach((p) => { if (albumYear(p) === yr) seen.set(p.id, p); });
+    return [...seen.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
+  };
+  const render = () => {
+    const loaded = made != null && dated != null, list = posts(), ys = years(), future = yr > thisYear();
     const html = `
       <header class="top"><div><div class="eyebrow">${esc(st.circle?.name || '')}</div><h1 class="display">Family Album</h1></div>
       </header>
+      ${ys.length > 1 ? `<nav class="yr-tabs" role="tablist" aria-label="Year">${ys.slice().reverse().map((y) => `<button type="button" role="tab" data-yr="${y}" aria-selected="${y === yr}">${y}</button>`).join('')}</nav>` : ''}
       <section class="block act-row">
         <button class="btn" data-act="share">${icon('plus', 20)}<span>Create album</span></button>
         <button class="btn ghost" data-act="share-videos">${icon('video', 20)}<span>Add video</span></button>
       </section>
       ${storageBar(app)}
-      ${posts.length || !loaded ? '' : '<p class="hint pad-x">Photos and videos shared here go to the whole family. Originals are kept at full quality.</p>'}
+      ${future ? `<p class="hint pad-x">Albums made here go in ${yr}, and only ${yr}'s albums go in the ${yr} year video.</p>` : list.length || !loaded ? '' : '<p class="hint pad-x">Photos and videos shared here go to the whole family. Originals are kept at full quality.</p>'}
       <section class="block album-grid">
-        ${posts.map((p) => `<a class="album-card" href="#/album/${encodeURIComponent(p.id)}" aria-label="${esc(p.title || 'Untitled')}, ${(p.media || []).length} item${(p.media || []).length === 1 ? '' : 's'}, by ${esc(app.member(p.by)?.name || 'family')}">
+        ${list.map((p) => `<a class="album-card" href="#/album/${encodeURIComponent(p.id)}" aria-label="${esc(p.title || 'Untitled')}, ${(p.media || []).length} item${(p.media || []).length === 1 ? '' : 's'}, by ${esc(app.member(p.by)?.name || 'family')}">
           ${tile(p.media?.[0])}
           <span class="album-meta"><b>${esc(p.title || 'Untitled')}</b><small>${(p.media || []).length} · ${dayText(p)}</small></span>
-        </a>`).join('') || (!loaded ? '<span class="album-card wait" aria-hidden="true"><span class="cover"></span><span class="album-meta">&nbsp;</span></span>'.repeat(4) : `<button class="card empty-card" data-act="share">Create the first album, like a birthday party or a trip.</button>`)}
+        </a>`).join('') || (!loaded ? '<span class="album-card wait" aria-hidden="true"><span class="cover"></span><span class="album-meta">&nbsp;</span></span>'.repeat(4) : `<button class="card empty-card" data-act="share">${yr === thisYear() ? 'Create the first album, like a birthday party or a trip.' : `No ${yr} albums yet. Create the first one.`}</button>`)}
       </section>`;
     if (html === drawn) return;
     drawn = html;
     root.innerHTML = html;
   };
+  let offA = () => {}, offB = () => {};
+  const listen = () => {
+    offA(); offB();
+    made = S.lastColl(...qMade()); dated = S.lastColl(...qDated());
+    offA = S.watchColl(...qMade(), (rows) => { made = rows; render(); });
+    offB = S.watchColl(...qDated(), (rows) => { dated = rows; render(); });
+  };
   const onClick = (e) => {
-    if (e.target.closest('[data-act="share"]')) sharePhotos(app, null);
-    if (e.target.closest('[data-act="share-videos"]')) sharePhotos(app, 'videos');
-    if (e.target.closest('[data-act="year"]')) import('./yearvideo.js').then((m) => m.openYearVideo(app));
+    const y = e.target.closest('[data-yr]');
+    if (y) {
+      yr = Number(y.dataset.yr); yearShown[cid] = yr;
+      try { localStorage.setItem(keyY, String(yr)); } catch (er) {}
+      listen(); render(); return;
+    }
+    if (e.target.closest('[data-act="share"]')) sharePhotos(app, null, null, yr);
+    if (e.target.closest('[data-act="share-videos"]')) sharePhotos(app, 'videos', null, yr);
   };
   root.addEventListener('click', onClick);
-  // The newest albums first; more load as you scroll to the bottom (quick to open even after years of albums).
-  let unsub = () => {}, more = null;
-  const listen = () => { unsub(); gridShown[cid] = shown; unsub = S.watchColl(...query(), (rows) => { posts = rows; loaded = true; render(); }); };
-  const watchEnd = () => {
-    more?.disconnect();
-    const last = root.querySelector('.album-card:last-of-type');
-    if (!last || posts.length < shown || !('IntersectionObserver' in window)) return;
-    more = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { more.disconnect(); shown += PAGE; listen(); } }, { rootMargin: '600px' });
-    more.observe(last);
-  };
-  const paint = render;
-  render = () => { paint(); watchEnd(); };
+  // The oldest album says how far back the years go.
+  S.getColl(path, { orderBy: ['at', 'asc'], limit: 1 }).then(([p]) => { if (p) { first = Math.min(albumYear(p), new Date(p.at).getFullYear()); render(); } }).catch(() => {});
   listen();
   const off = app.on(render);
   render();
-  return { destroy: () => { unsub(); off(); more?.disconnect(); root.removeEventListener('click', onClick); } };
+  return { destroy: () => { offA(); offB(); off(); root.removeEventListener('click', onClick); } };
 }
 
 // The upload sheet. No previews: just the buttons to pick from (Photos, Camera, Files, Video), how many are chosen,
 // and one progress bar. Anything picked starts uploading straight away while the title is typed.
 // Resolves with { title, caption } or null.
 const PICKS = [['photos', 'image', 'Photos'], ['camera', 'camera', 'Camera'], ['files', 'file', 'Files'], ['videos', 'video', 'Video']];
-function compose(batch, setListener, { title = '', withTitle = true, heading = '', circles = null } = {}) {
+function compose(batch, setListener, { title = '', withTitle = true, heading = '', circles = null, year = thisYear() } = {}) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'sheet-wrap compose-sheet';
@@ -168,7 +189,7 @@ function compose(batch, setListener, { title = '', withTitle = true, heading = '
       <div class="pick-btns">${PICKS.map(([k, ic, label]) => `<button type="button" class="pick-btn" data-more="${k}">${icon(ic, 22)}<small>${label}</small></button>`).join('')}</div>
       <div class="pick-sum" aria-live="polite"><span id="cs" class="small"></span><span class="progress" id="cp" hidden><i style="width:0%"></i></span><button type="button" class="btn sm ghost" id="cu" hidden>Undo last pick</button></div>
       ${withTitle ? `<label class="field" for="ct"><span>Album name</span><input id="ct" required placeholder="Grace's birthday party" value="${esc(title)}"></label>
-      <label class="field" for="cd"><span>Date it happened</span><input id="cd" type="date" required value="${today()}" max="${today()}"></label>
+      ${year > thisYear() ? '' : `<label class="field" for="cd"><span>Date it happened</span><input id="cd" type="date" required min="${year}-01-01" max="${year === thisYear() ? today() : `${year}-12-31`}" value="${year === thisYear() ? today() : `${year}-12-31`}"></label>`}
       <label class="field" for="cc"><span>Caption (optional)</span><textarea id="cc" rows="2"></textarea></label>` : ''}
       <div id="cx"></div>
       <div class="sheet-actions"><span></span><button class="btn" type="submit" id="go"></button></div>
@@ -268,15 +289,15 @@ function saveAsTheyFinish({ batch, hub }, id, paths) {
   hub.fn();
 }
 
-async function sharePhotos(app, kind = null, files = null) {
+async function sharePhotos(app, kind = null, files = null, year = thisYear()) {
   const { cid, me } = app.state;
-  const r = await pickAndUpload(app, { heading: kind === 'videos' ? 'Add video' : '', circles: otherCircles(app) }, kind, files);
+  const r = await pickAndUpload(app, { heading: kind === 'videos' ? (year === thisYear() ? 'Add video' : `Add a ${year} video`) : (year === thisYear() ? '' : `Create a ${year} album`), circles: otherCircles(app), year }, kind, files);
   if (!r) return;
   try {
     // The album is made right away and opens; photos appear in it as they finish uploading.
     const date = r.date || today();
     const id = S.newId(), here = albumIn({ cid }, id), shared = 1 + r.also.length;
-    const rec = (by) => ({ title: r.title, caption: r.caption, by, at: Date.now(), createdAt: Date.now(), date, media: [], ...(shared > 1 ? { shared } : {}) });
+    const rec = (by) => ({ title: r.title, caption: r.caption, by, at: Date.now(), createdAt: Date.now(), date, year, media: [], ...(shared > 1 ? { shared } : {}) });
     await S.set(here, rec(me));
     // Saved as "now" first (so the family's "new album" notification goes out), then moved to the day it happened.
     const dated = (path) => { if (date !== today()) S.update(path, { at: atFor(date) }).catch(() => {}); };
@@ -471,7 +492,7 @@ function post(root, app, id) {
       const r = await sheet({ title: 'Edit album', danger: 'Delete album', fields: [
         { name: 'title', label: 'Title', value: p.title, required: true },
         { name: 'caption', label: 'Caption', type: 'textarea', rows: 2, value: p.caption || '' },
-        { name: 'date', label: 'Date it happened', type: 'date', value: dayOf(p) },
+        ...(albumYear(p) <= thisYear() ? [{ name: 'date', label: 'Date it happened', type: 'date', value: dayOf(p) }] : []),
         ...(mine().length ? [checksField('also', 'Make the same changes in', mine(), true)] : []),
       ] });
       if (!r) return;
@@ -486,8 +507,8 @@ function post(root, app, id) {
         app.go('#/album');
         return;
       }
-      const d = /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.date <= today() ? r.date : dayOf(p);
-      const change = { title: r.title, caption: r.caption, ...(d !== dayOf(p) ? { date: d, at: atFor(d) } : {}) }, missed = [];
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') && r.date <= today() ? r.date : dayOf(p);
+      const change = { title: r.title, caption: r.caption, ...(d !== dayOf(p) ? { date: d, at: atFor(d), year: Number(d.slice(0, 4)) } : {}) }, missed = [];
       const also = picked(r.also);
       await S.update(here, change);
       await Promise.all(also.map((c) => S.update(albumIn(c, id), change).catch(() => missed.push(c))));
@@ -516,7 +537,7 @@ function post(root, app, id) {
     await Promise.all(copies().filter((c) => c.doc.by === c.me || c.admin).map((c) => S.update(albumIn(c, id), { shared }).catch(() => {})));
     await Promise.all(chosen.map(async (c) => {
       try {
-        await S.set(albumIn(c, id), { title: now.title || '', caption: now.caption || '', by: c.me, at: now.at, createdAt: Date.now(), date: dayOf(now), media: now.media || [], shared });
+        await S.set(albumIn(c, id), { title: now.title || '', caption: now.caption || '', by: c.me, at: now.at, createdAt: Date.now(), date: dayOf(now), year: albumYear(now), media: now.media || [], shared });
         uploading.forEach((u) => { if (u.id === id) u.to(albumIn(c, id)); });
       } catch (e) { console.warn(e); missed.push(c); }
     }));

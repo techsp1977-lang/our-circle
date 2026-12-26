@@ -1258,3 +1258,8 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .yr-sync [data-save]:not(:disabled) { background: var(--tint); color: #fff; }
 .yr-sync button:disabled { opacity: .4; }
 @media (prefers-reduced-motion: reduce) { .yr-sync-now { transition: none; } }
+/* The album's years: a row of pills, the newest first; it scrolls sideways when there are many. */
+.yr-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 2px var(--space-4, 16px) 10px; margin: 0 0 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.yr-tabs::-webkit-scrollbar { display: none; }
+.yr-tabs button { flex: none; min-height: 40px; min-width: 76px; padding: 0 18px; border-radius: 999px; border: 0; background: var(--fill-tertiary); color: var(--label); font: inherit; font-size: var(--text-subhead, 15px); font-weight: var(--weight-semibold, 600); cursor: pointer; }
+.yr-tabs button[aria-selected="true"] { background: var(--tint); color: var(--on-tint, #fff); }
