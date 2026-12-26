@@ -116,9 +116,23 @@ const yearShown = {}; // the year picked, per circle
 // them; anyone in the family can add photos. Each has a fixed id, so it's only ever made once.
 const hhAlbumId = (hid, yr) => `hh_${yr}_${hid}`.slice(0, 64);
 const hhChecked = new Set(); // circle + year already checked this session
+// They start with 2027 (the family made its own 2026 albums). The 2026 ones made briefly on Dec 26, 2026 are removed
+// when an organizer opens the album, unless someone already added photos to one.
+const HH_FROM = 2027;
+async function dropEarlyHouseholdAlbums(app) {
+  const st = app.state, key = st.cid + ':early';
+  if (!app.isAdmin() || hhChecked.has(key)) return;
+  hhChecked.add(key);
+  await Promise.all(st.households.map(async (h) => {
+    const path = app.path('album/' + hhAlbumId(h.id, 2026));
+    try { const d = await S.get(path); if (d && d.household === h.id && !(d.media || []).length) await S.del(path); }
+    catch (e) { console.warn('early household album', h.id, e); }
+  }));
+}
 async function ensureHouseholdAlbums(app, yr) {
   const st = app.state, key = st.cid + ':' + yr;
-  if (!app.isAdmin() || yr < thisYear() || st.circle?.paused || hhChecked.has(key) || !st.households.length) return;
+  dropEarlyHouseholdAlbums(app).catch(() => {});
+  if (!app.isAdmin() || yr < HH_FROM || yr < thisYear() || st.circle?.paused || hhChecked.has(key) || !st.households.length) return;
   hhChecked.add(key);
   await Promise.all(st.households.map(async (h) => {
     const path = app.path('album/' + hhAlbumId(h.id, yr));
