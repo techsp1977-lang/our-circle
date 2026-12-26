@@ -1272,3 +1272,6 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .viewer.zoomed .viewer-btn.prev, .viewer.zoomed .viewer-btn.next { opacity: 0; pointer-events: none; }
 /* Journal turned off (My page > Settings): out of the side bar too */
 body.no-journal .tabbar [data-tab="journal"] { display: none !important; }
+.key-help { margin: 0 0 12px; }
+.key-help summary { cursor: pointer; font-weight: 600; color: var(--tint); padding: 6px 0; }
+.key-help .steps { margin-top: 8px; }

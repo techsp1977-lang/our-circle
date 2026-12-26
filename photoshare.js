@@ -49,9 +49,17 @@ async function keySheet(key) {
     body: `<ol class="steps">
         <li><span>Copy your key.</span>
           <div class="key-row"><input id="sk" class="key-box" readonly value="${esc(key)}" aria-label="Your key"><button type="button" class="btn sm" data-copy>${icon('copy', 16)} Copy</button></div></li>
-        <li><span>${SHORTCUT_URL ? `<a href="${esc(SHORTCUT_URL)}" target="_blank" rel="noopener">Get the shortcut</a>, then tap Add Shortcut.` : 'Get the "Add to Our Circle" shortcut.'}</span></li>
-        <li><span>When it asks for your key, paste it.</span></li>
+        <li><span>${SHORTCUT_URL ? `<a href="${esc(SHORTCUT_URL)}" target="_blank" rel="noopener">Get the shortcut</a>.` : 'Get the "Add to Our Circle" shortcut.'} It opens in the Shortcuts app. Tap <b>Set Up Shortcut</b>.</span></li>
+        <li><span>Under <b>"Paste your Our Circle key"</b> there's an empty box. Tap it, tap <b>Paste</b>, then tap <b>Add Shortcut</b>.</span></li>
       </ol>
+      <details class="key-help"><summary>Already added it, or it says the key is wrong?</summary>
+        <ol class="steps">
+          <li><span>Copy your key above.</span></li>
+          <li><span>Open the <b>Shortcuts</b> app. Press and hold <b>Add To Our Circle</b>, then tap <b>Edit</b>.</span></li>
+          <li><span>The first box at the very top is a <b>Text</b> box. That's where the key goes. Tap inside it, delete what's there, and paste your key.</span></li>
+          <li><span>Tap <b>Done</b>.</span></li>
+        </ol>
+      </details>
       <p class="muted small">To use it: in Photos, select photos, tap Share, then Add to Our Circle. Videos over 30 MB are best added in the app.</p>
       <p class="muted small">Lost phone, or think someone has your key? Tap Turn off. Setting it up again gives you a new key.</p>`,
     onOpen: (form) => {
