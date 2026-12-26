@@ -33,7 +33,8 @@ async function gather(app, year) {
   const near = (await S.getColl(app.path('album')).catch(() => []))
     .filter((p) => !p.yearVideo && yearOf(p) === year)
     .map((p) => ({ title: p.title || 'Album', caption: p.caption || '', at: p.at, photos: (p.media || []).filter((m) => mediaKind(m) === 'image')
-      .map((m) => ({ url: safeUrl(m.display || m.url), orig: safeUrl(m.url), taken: m.taken || '' })).filter((x) => x.url) }));
+      // a household's all-year album: a photo whose file doesn't say when it was taken goes on the day it was added
+      .map((m) => ({ url: safeUrl(m.display || m.url), orig: safeUrl(m.url), taken: m.taken || (p.household && m.added ? new Date(m.added).toISOString() : '') })).filter((x) => x.url) }));
   await readTaken(near.flatMap((a) => a.photos.filter((x) => !x.taken && x.orig)));
   const albums = near.map((a) => {
     // Every photo in the year's albums is used; one taken outside the year sits at the year's start or end.

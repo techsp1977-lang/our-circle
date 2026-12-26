@@ -1263,3 +1263,7 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .yr-tabs::-webkit-scrollbar { display: none; }
 .yr-tabs button { flex: none; min-height: 40px; min-width: 76px; padding: 0 18px; border-radius: 999px; border: 0; background: var(--fill-tertiary); color: var(--label); font: inherit; font-size: var(--text-subhead, 15px); font-weight: var(--weight-semibold, 600); cursor: pointer; }
 .yr-tabs button[aria-selected="true"] { background: var(--tint); color: var(--on-tint, #fff); }
+/* Each household's album for the year, above the other albums */
+.album-grid .album-sec { grid-column: 1 / -1; margin: 6px 0 -2px; font-size: var(--text-headline, 17px); font-weight: var(--weight-semibold, 600); }
+.album-grid .album-sec:not(:first-child) { margin-top: 14px; }
+.hh-cover { display: flex; align-items: center; justify-content: center; background: var(--fill-tertiary); color: var(--label-secondary); }

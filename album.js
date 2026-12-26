@@ -111,6 +111,31 @@ function storageBar(app) {
 // The albums are kept by year: a row of years at the top (every year with albums, this year, and in December next
 // year too, so the family can start next year's albums), and only the chosen year's albums below it.
 const yearShown = {}; // the year picked, per circle
+// Every household gets its own album each year ("Michael & Sarah · 2027"), there all year to add photos to.
+// Made by a circle organizer when they open that year (this year or later), so only organizers can change or remove
+// them; anyone in the family can add photos. Each has a fixed id, so it's only ever made once.
+const hhAlbumId = (hid, yr) => `hh_${yr}_${hid}`.slice(0, 64);
+const hhChecked = new Set(); // circle + year already checked this session
+async function ensureHouseholdAlbums(app, yr) {
+  const st = app.state, key = st.cid + ':' + yr;
+  if (!app.isAdmin() || yr < thisYear() || st.circle?.paused || hhChecked.has(key) || !st.households.length) return;
+  hhChecked.add(key);
+  await Promise.all(st.households.map(async (h) => {
+    const path = app.path('album/' + hhAlbumId(h.id, yr));
+    try {
+      const d = await S.get(path);
+      const title = `${h.name || 'Family'} · ${yr}`;
+      if (!d) {
+        await S.set(path, { title, caption: '', by: st.me, at: new Date(yr, 0, 1, 12).getTime(), date: `${yr}-01-01`, year: yr,
+          household: h.id, hhName: h.name || '', media: [],
+          // An old "made" time, so the family isn't sent a "new album" note for each one at once.
+          createdAt: 1 });
+      } else if (d.household === h.id && (d.hhName || '') !== (h.name || '')) {
+        await S.update(path, { title, hhName: h.name || '' }); // the household's name changed
+      }
+    } catch (e) { console.warn('household album', h.id, e); hhChecked.delete(key); }
+  }));
+}
 function grid(root, app) {
   const st = app.state;
   const cid = st.cid, path = `circles/${cid}/album`;
@@ -130,6 +155,13 @@ function grid(root, app) {
   };
   const render = () => {
     const loaded = made != null && dated != null, list = posts(), ys = years(), future = yr > thisYear();
+    const order = new Map(st.households.map((h, i) => [h.id, h.order ?? i]));
+    const hhList = list.filter((p) => p.household).sort((a, b) => (order.get(a.household) ?? 99) - (order.get(b.household) ?? 99) || String(a.title).localeCompare(String(b.title)));
+    const rest = list.filter((p) => !p.household);
+    const card = (p) => `<a class="album-card hh-album" href="#/album/${encodeURIComponent(p.id)}" aria-label="${esc(p.title || 'Untitled')}, ${(p.media || []).length} item${(p.media || []).length === 1 ? '' : 's'}">
+          ${p.media?.length ? tile(p.media[p.media.length - 1]) : `<span class="cover hh-cover" aria-hidden="true">${icon('plus', 26)}</span>`}
+          <span class="album-meta"><b>${esc(p.title || 'Untitled')}</b><small>${(p.media || []).length} · all year</small></span>
+        </a>`;
     const html = `
       <header class="top"><div><div class="eyebrow">${esc(st.circle?.name || '')}</div><h1 class="display">Family Album</h1></div>
       </header>
@@ -141,10 +173,13 @@ function grid(root, app) {
       ${storageBar(app)}
       ${future ? `<p class="hint pad-x">Albums made here go in ${yr}, and only ${yr}'s albums go in the ${yr} year video.</p>` : list.length || !loaded ? '' : '<p class="hint pad-x">Photos and videos shared here go to the whole family. Originals are kept at full quality.</p>'}
       <section class="block album-grid">
-        ${list.map((p) => `<a class="album-card" href="#/album/${encodeURIComponent(p.id)}" aria-label="${esc(p.title || 'Untitled')}, ${(p.media || []).length} item${(p.media || []).length === 1 ? '' : 's'}, by ${esc(app.member(p.by)?.name || 'family')}">
+        ${hhList.length ? `<h2 class="album-sec">Each household's ${yr} album</h2>` : ''}
+        ${hhList.map(card).join('')}
+        ${hhList.length && rest.length ? '<h2 class="album-sec">Albums</h2>' : ''}
+        ${rest.map((p) => `<a class="album-card" href="#/album/${encodeURIComponent(p.id)}" aria-label="${esc(p.title || 'Untitled')}, ${(p.media || []).length} item${(p.media || []).length === 1 ? '' : 's'}, by ${esc(app.member(p.by)?.name || 'family')}">
           ${tile(p.media?.[0])}
           <span class="album-meta"><b>${esc(p.title || 'Untitled')}</b><small>${(p.media || []).length} · ${dayText(p)}</small></span>
-        </a>`).join('') || (!loaded ? '<span class="album-card wait" aria-hidden="true"><span class="cover"></span><span class="album-meta">&nbsp;</span></span>'.repeat(4) : `<button class="card empty-card" data-act="share">${yr === thisYear() ? 'Create the first album, like a birthday party or a trip.' : `No ${yr} albums yet. Create the first one.`}</button>`)}
+        </a>`).join('') || (hhList.length ? '' : !loaded ? '<span class="album-card wait" aria-hidden="true"><span class="cover"></span><span class="album-meta">&nbsp;</span></span>'.repeat(4) : `<button class="card empty-card" data-act="share">${yr === thisYear() ? 'Create the first album, like a birthday party or a trip.' : `No ${yr} albums yet. Create the first one.`}</button>`)}
       </section>`;
     if (html === drawn) return;
     drawn = html;
@@ -152,6 +187,7 @@ function grid(root, app) {
   };
   let offA = () => {}, offB = () => {};
   const listen = () => {
+    ensureHouseholdAlbums(app, yr).catch(() => {});
     offA(); offB();
     made = S.lastColl(...qMade()); dated = S.lastColl(...qDated());
     offA = S.watchColl(...qMade(), (rows) => { made = rows; render(); });
@@ -329,7 +365,7 @@ function post(root, app, id) {
     const items = arr || p.media || [];
     const html = arr ? arrangeHTML(items) : `
       <header class="top"><a class="icon-btn" href="#/album" data-back="#/album" aria-label="Back">${icon('back')}</a>
-        <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${esc(app.member(p.by)?.name || '')} · ${dayText(p)} · ${items.length} item${items.length === 1 ? '' : 's'}</div>${copies().length ? `<div class="muted small">Also in ${esc(nameList(copies()))}</div>` : ''}</div>
+        <div class="grow"><h1 class="h1">${esc(p.title)}</h1><div class="muted small">${p.household ? `Household album · ${albumYear(p)}` : `${esc(app.member(p.by)?.name || '')} · ${dayText(p)}`} · ${items.length} item${items.length === 1 ? '' : 's'}</div>${copies().length ? `<div class="muted small">Also in ${esc(nameList(copies()))}</div>` : ''}</div>
         ${can ? `<button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit')}</button>` : ''}</header>
       ${p.caption ? `<p class="pad-x">${esc(p.caption)}</p>` : ''}
       ${(() => { // the album's buttons: all the same size, side by side; with three or more they stack icon over word on a phone
@@ -489,10 +525,10 @@ function post(root, app, id) {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     if (b.dataset.act === 'edit') {
-      const r = await sheet({ title: 'Edit album', danger: 'Delete album', fields: [
+      const r = await sheet({ title: 'Edit album', ...(p.household ? {} : { danger: 'Delete album' }), fields: [
         { name: 'title', label: 'Title', value: p.title, required: true },
         { name: 'caption', label: 'Caption', type: 'textarea', rows: 2, value: p.caption || '' },
-        ...(albumYear(p) <= thisYear() ? [{ name: 'date', label: 'Date it happened', type: 'date', value: dayOf(p) }] : []),
+        ...(albumYear(p) <= thisYear() && !p.household ? [{ name: 'date', label: 'Date it happened', type: 'date', value: dayOf(p) }] : []),
         ...(mine().length ? [checksField('also', 'Make the same changes in', mine(), true)] : []),
       ] });
       if (!r) return;

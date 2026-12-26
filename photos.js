@@ -190,7 +190,7 @@ export function startBatch(app, files, onChange, folder = app.path('media')) {
     try {
       const v = await prepOf(job);
       if (job.status === 'removed') return;
-      const rec = { type: f.type || 'application/octet-stream', name: f.name || safe, size: f.size || 0 };
+      const rec = { type: f.type || 'application/octet-stream', name: f.name || safe, size: f.size || 0, added: Date.now() };
       const taken = await takenAt(f);
       if (taken) rec.taken = taken;
       // The small copies first (seconds), then the full-quality original.
