@@ -632,6 +632,7 @@ function viewer(list, start, onDelete = null) {
   el.setAttribute('aria-modal', 'true');
   const paint = () => {
     const m = items[i];
+    reset(); el.classList.remove('zoomed'); // each photo opens whole
     el.innerHTML = `
       <div class="viewer-top"><span>${i + 1} of ${items.length}</span>
         <a class="viewer-dl" href="${esc(safeUrl(m.url))}" download="${esc(m.name || 'photo')}" target="_blank" rel="noopener">${icon('download', 16)}<span>Original · ${fmtSize(m.size || 0)}</span></a>
@@ -664,14 +665,81 @@ function viewer(list, start, onDelete = null) {
     }
     const g = e.target.closest('[data-go]'); if (g) go(+g.dataset.go);
   });
-  let x0 = null, y0 = 0;
-  el.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+  // Zoom: pinch (or double-tap) a photo to zoom in, drag to look around it, pinch back out to see it whole.
+  // Swiping to the next photo (and down to close) only happens when the photo isn't zoomed in and only one finger
+  // was used, so zooming never jumps to another photo.
+  let z = { s: 1, x: 0, y: 0 }, g = null, multi = false, lastTap = 0;
+  const img = () => el.querySelector('.viewer-stage img');
+  const box = () => { const st = el.querySelector('.viewer-stage'), im = img(); const W = st.clientWidth, H = st.clientHeight;
+    const nw = im?.naturalWidth || W, nh = im?.naturalHeight || H, fit = Math.min(W / nw, H / nh); return { W, H, cw: nw * fit, ch: nh * fit, r: st.getBoundingClientRect() }; };
+  const show = (smooth) => {
+    const im = img(); if (!im) return;
+    const b = box(), mx = Math.max(0, (b.cw * z.s - b.W) / 2), my = Math.max(0, (b.ch * z.s - b.H) / 2);
+    z.x = Math.min(mx, Math.max(-mx, z.x)); z.y = Math.min(my, Math.max(-my, z.y));
+    im.style.transition = smooth ? 'transform .25s ease-out' : 'none';
+    im.style.transform = z.s > 1 ? `translate(${z.x}px, ${z.y}px) scale(${z.s})` : '';
+    el.classList.toggle('zoomed', z.s > 1);
+  };
+  const zoomTo = (s2, cx, cy, smooth) => { // keep the spot under (cx, cy) in place
+    const b = box(), px = cx - b.r.left - b.W / 2, py = cy - b.r.top - b.H / 2, k = s2 / z.s;
+    z = { s: s2, x: px - (px - z.x) * k, y: py - (py - z.y) * k };
+    if (s2 <= 1) z = { s: 1, x: 0, y: 0 };
+    show(smooth);
+  };
+  const reset = () => { z = { s: 1, x: 0, y: 0 }; multi = false; g = null; };
+  const two = (t) => { const a = t[0], b = t[1]; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; };
+  el.addEventListener('touchstart', (e) => {
+    if (e.target.closest('.viewer-top, .viewer-btn, video')) { g = null; return; }
+    if (e.touches.length >= 2) {
+      multi = true;
+      if (!img()) { g = null; return; }
+      const p2 = two(e.touches); g = { pinch: true, d0: p2.d, s0: z.s, x: p2.x, y: p2.y };
+      return;
+    }
+    const t = e.touches[0];
+    g = { pinch: false, x0: t.clientX, y0: t.clientY, zx: z.x, zy: z.y, at: Date.now() };
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    if (g.pinch && e.touches.length >= 2) {
+      e.preventDefault();
+      const p2 = two(e.touches);
+      const s2 = Math.min(5, Math.max(0.8, g.s0 * p2.d / g.d0));
+      // move with the fingers, and grow around the spot between them
+      z.x += p2.x - g.x; z.y += p2.y - g.y; g.x = p2.x; g.y = p2.y;
+      zoomTo(Math.max(1.0001, s2), p2.x, p2.y, false);
+      if (s2 < 1) { const im = img(); if (im) im.style.transform = `scale(${s2})`; }
+      return;
+    }
+    if (!g.pinch && z.s > 1 && e.touches.length === 1) { // zoomed in: one finger looks around the photo
+      e.preventDefault();
+      const t = e.touches[0];
+      z.x = g.zx + (t.clientX - g.x0); z.y = g.zy + (t.clientY - g.y0); show(false);
+    }
+  }, { passive: false });
   el.addEventListener('touchend', (e) => {
-    if (x0 == null) return;
-    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+    if (!g) return;
+    if (e.touches.length === 1 && g.pinch) { // one finger lifted: carry on looking around with the other
+      const t = e.touches[0]; g = { pinch: false, x0: t.clientX, y0: t.clientY, zx: z.x, zy: z.y, at: 0 }; return;
+    }
+    if (e.touches.length) return;
+    const was = g; g = null;
+    if (z.s < 1.05) { z = { s: 1, x: 0, y: 0 }; show(true); }
+    if (multi) { multi = false; return; } // a pinch never changes the photo
+    const t = e.changedTouches[0], dx = t.clientX - was.x0, dy = t.clientY - was.y0;
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && img()) { // a tap: two quick taps zoom in (or back out)
+      if (Date.now() - lastTap < 300) { lastTap = 0; zoomTo(z.s > 1 ? 1 : 2.5, t.clientX, t.clientY, true); e.preventDefault(); return; }
+      lastTap = Date.now(); return;
+    }
+    if (z.s > 1) return; // zoomed in: the drag looked around the photo
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
     else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) close(); // swipe down to close
   });
+  el.addEventListener('touchcancel', () => { g = null; multi = false; });
+  ['gesturestart', 'gesturechange'].forEach((t) => el.addEventListener(t, (e) => e.preventDefault()));
+  // A computer: double-click zooms, and Ctrl + scroll (a trackpad pinch) zooms around the pointer.
+  el.addEventListener('dblclick', (e) => { if (e.target.closest('.viewer-stage img')) zoomTo(z.s > 1 ? 1 : 2.5, e.clientX, e.clientY, true); });
+  el.addEventListener('wheel', (e) => { if (!e.ctrlKey || !img()) return; e.preventDefault(); zoomTo(Math.min(5, Math.max(1, z.s * Math.exp(-e.deltaY * 0.01))), e.clientX, e.clientY, false); }, { passive: false });
   document.addEventListener('keydown', onKey);
   paint();
   document.body.appendChild(el);

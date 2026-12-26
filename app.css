@@ -1267,3 +1267,6 @@ button.yr-songbtn { border: 0; font-family: inherit; }
 .album-grid .album-sec { grid-column: 1 / -1; margin: 6px 0 -2px; font-size: var(--text-headline, 17px); font-weight: var(--weight-semibold, 600); }
 .album-grid .album-sec:not(:first-child) { margin-top: 14px; }
 .hh-cover { display: flex; align-items: center; justify-content: center; background: var(--fill-tertiary); color: var(--label-secondary); }
+/* Zooming a photo: the browser's own pinch and scroll stay out of it */
+.viewer-stage img { touch-action: none; transform-origin: 50% 50%; will-change: transform; }
+.viewer.zoomed .viewer-btn.prev, .viewer.zoomed .viewer-btn.next { opacity: 0; pointer-events: none; }
