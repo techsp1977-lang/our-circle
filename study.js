@@ -1,8 +1,10 @@
 // Daily Study (study.spencerproctor.com) → this person's journal.
 // On iPhone the two Home Screen apps can't see each other's sign-in, so Daily Study leaves each impression in a
-// mailbox on its own server, encrypted, and this app collects it. Both apps hold the same code, pasted here once.
+// mailbox on its own server, encrypted, and this app collects it. Both apps hold the same code, sent here once.
 // The server knows a box only by a fingerprint of the code, so it can't read what's inside.
-// The code is kept in journals/{uid}.study: encrypted with the journal key when the journal is locked.
+// Each copy of Daily Study (Home Screen app, Safari, a computer) has its own code, so this keeps a list of them:
+// connecting one more never disconnects another. Kept in journals/{uid}.study, encrypted with the journal key
+// when the journal is locked. Older versions kept one code ({ code } or sealed { code }); those still read.
 import * as S from './store.js';
 import * as J from './jkey.js';
 
@@ -34,15 +36,31 @@ export async function waiting(code) {
 }
 export const received = (code, ids) => call('ack', code, { ids });
 export const stopped = (code) => call('disconnect', code);
+export const hello = (code) => call('hello', code); // tells Daily Study it's connected
 
 const PATH = (uid) => `journals/${uid}/study`;
-export async function saveCode(uid, key, code) {
-  await S.set(`journals/${uid}`, { study: code ? (key ? { code: null, enc: await J.seal(key, PATH(uid), { code }) } : { code, enc: null }) : null }, true);
+// localStorage key for a code from Daily Study's "Connect Our Circle" link, kept until the person says yes.
+export const PENDING = 'oc-study';
+// Saves the list ([] = disconnected) and returns what was written, to keep in settings.study.
+export async function saveCodes(uid, key, codes) {
+  codes = [...new Set(codes.filter(Boolean))].slice(-10);
+  const study = codes.length ? (key ? { code: null, codes: null, enc: await J.seal(key, PATH(uid), { codes }) } : { code: null, codes, enc: null }) : null;
+  await S.set(`journals/${uid}`, { study }, true);
+  return study;
 }
-// The saved code, or '' when not connected. A code saved before the journal was locked gets encrypted now.
-export async function savedCode(uid, key, settings) {
+// The connected codes ([] when not connected). Codes saved before the journal was locked get encrypted now.
+export async function savedCodes(uid, key, settings) {
   const s = settings?.study;
-  if (s?.code) { if (key) await saveCode(uid, key, s.code); return s.code; }
-  if (!s?.enc || !key) return '';
-  try { return (await J.open(key, PATH(uid), s.enc)).code; } catch (e) { return ''; }
+  if (!s) return [];
+  const plain = s.codes?.length ? s.codes : s.code ? [s.code] : [];
+  if (plain.length) { if (key) settings.study = await saveCodes(uid, key, plain); return plain; }
+  if (!s.enc || !key) return [];
+  try { const v = await J.open(key, PATH(uid), s.enc); return v.codes || (v.code ? [v.code] : []); } catch (e) { return []; }
+}
+// Adds one copy of Daily Study. False when it was already connected.
+export async function addCode(uid, key, settings, code) {
+  const codes = await savedCodes(uid, key, settings);
+  if (codes.includes(code)) return false;
+  settings.study = await saveCodes(uid, key, [...codes, code]);
+  return true;
 }

@@ -32,6 +32,11 @@ export function mount(root, app, key, args) {
   if (key === 'book') return book(root, app);
   if (args[0] === 'past') return past(root, app);
   if (args[0] === 'goals') return progress(root, app);
+  if (args[0] === 'study') { // Daily Study's Connect link, when Our Circle was already open (see app.js)
+    try { localStorage.setItem(Study.PENDING, Study.cleanCode(args[1])); } catch (e) {}
+    history.replaceState(null, '', '#/journal');
+    return page(root, app, today(), '');
+  }
   // #/journal/<date>/add/<text>: text sent from another app (Daily Study's Impressions), added to that day's page.
   const add = args[1] === 'add' ? args.slice(2).join('/') : '';
   return page(root, app, /^\d{4}-\d{2}-\d{2}$/.test(args[0] || '') && args[0] <= today() ? args[0] : today(), add);
@@ -251,13 +256,22 @@ async function collect(app) {
   const uid = app.state.uid;
   if (!uid) return;
   const settings = await journalSettings(uid);
-  if (!settings.study) return;
+  let pending = '';
+  try { pending = Study.cleanCode(localStorage.getItem(Study.PENDING)); } catch (e) {}
+  if (!settings.study && !pending) return;
   const key = settings.lock ? await J.deviceKey(uid) : null;
   if (settings.lock && !key) return;
-  const code = await Study.savedCode(uid, key, settings);
-  if (!code) return;
+  if (pending) await connectPending(uid, key, settings, pending);
+  const codes = await Study.savedCodes(uid, key, settings);
+  if (!codes.length) return;
+  const all = [];
+  for (const code of codes) {
+    // A copy of Daily Study whose box is gone (never used, cleared) is skipped; the others still come in.
+    try { for (const n of await Study.waiting(code)) all.push({ ...n, code }); } catch (e) { if (e.status !== 404) console.warn('Daily Study', e); }
+  }
+  all.sort((x, y) => x.at - y.at);
   let added = 0, failed = 0;
-  for (const n of await Study.waiting(code)) {
+  for (const n of all) {
     if (app.state.uid !== uid) return;
     const d = n.date <= today() ? n.date : today(); // a lesson read ahead goes on today's page
     if (openPage?.ready && openPage.date() === d) { if (!await openPage.take(n)) { failed++; continue; } }
@@ -272,31 +286,59 @@ async function collect(app) {
       }
       openPage?.forget(d);
     }
-    await Study.received(code, [n.id]);
+    await Study.received(n.code, [n.id]);
     added++;
   }
   if (failed) toast("An impression from Daily Study couldn't be saved. It's still waiting; open your journal again to retry.", 7000);
   else if (added) toast(added === 1 ? 'Added to your journal from Daily Study' : `Added ${added} impressions from Daily Study`, 4000);
 }
 
-// "Connect Daily Study" at the bottom of the journal: paste the code once.
-async function connectStudy(app, key, settings) {
-  const uid = app.state.uid, on = !!await Study.savedCode(uid, key, settings);
+// Daily Study's "Connect Our Circle" button opens #/journal/study/<code> (app.js keeps the code, even through
+// sign-in). Asked once, so a link from someone else can't quietly connect their mailbox to this journal.
+async function connectPending(uid, key, settings, code) {
+  const forget = () => { try { localStorage.removeItem(Study.PENDING); } catch (e) {} };
+  if ((await Study.savedCodes(uid, key, settings)).includes(code)) { forget(); toast('Daily Study is already connected.'); return; }
   const r = await sheet({
-    title: 'Daily Study', submit: on ? 'Done' : 'Connect', danger: on ? 'Disconnect' : null, cancel: 'Not now',
+    title: 'Connect Daily Study?', submit: 'Connect', cancel: 'Not now',
+    intro: 'Impressions you send from Daily Study go straight into your journal. You only do this once.',
+  });
+  forget();
+  if (!r) return;
+  try { await Study.waiting(code); }
+  catch (e) { toast(e.status === 404 ? "That Daily Study link has expired. Tap Connect Our Circle in Daily Study again." : 'Could not reach Daily Study. Check your connection and try again.', 7000); return; }
+  try { await Study.addCode(uid, key, settings, code); } catch (e) { toast('It could not be saved. Check your connection and try again.', 6000); return; }
+  Study.hello(code).catch(() => {});
+  toast('Daily Study is connected.');
+}
+
+// "Connect Daily Study" at the bottom of the journal: paste the code (Daily Study copies it), once per copy of
+// Daily Study. Connecting another copy keeps the ones already connected.
+async function connectStudy(app, key, settings) {
+  const uid = app.state.uid, codes = await Study.savedCodes(uid, key, settings), on = codes.length > 0;
+  const r = await sheet({
+    title: 'Daily Study', submit: 'Connect', danger: on ? 'Disconnect' : null, cancel: 'Not now',
     intro: on ? 'Connected. Impressions you send from Daily Study are added to your journal when you open Our Circle.' : 'Impressions you send from Daily Study go straight into your journal.',
-    body: on ? '' : '<ol class="steps"><li>In Daily Study, write an impression and tap Our Circle journal.</li><li>Tap Copy code.</li><li>Come back here and paste it.</li></ol>',
-    fields: on ? [] : [{ name: 'code', label: 'Your code', required: true, placeholder: 'ds_…' }],
+    body: `<p class="muted small">${on ? 'Using Daily Study on another phone or computer too? Connect it here.' : 'The easy way: in Daily Study, tap Our Circle journal, then Connect Our Circle.'} Or tap Copy code there and paste it here.</p>
+      <button type="button" class="btn ghost" data-paste>Paste code</button>`,
+    fields: [{ name: 'code', label: 'Code from Daily Study', required: true, placeholder: 'ds_…' }],
+    onOpen: (form) => {
+      const b = form.querySelector('[data-paste]');
+      if (!navigator.clipboard?.readText) { b.remove(); return; }
+      b.addEventListener('click', async () => { try { form.elements.code.value = (await navigator.clipboard.readText()).trim(); } catch (e) { toast('Press and hold in the box, then tap Paste.', 5000); } });
+    },
   });
   if (!r) return;
-  if (r.__danger) { const old = await Study.savedCode(uid, key, settings); await Study.saveCode(uid, key, ''); Study.stopped(old).catch(() => {}); settings.study = null; toast('Daily Study is disconnected.'); return; }
-  if (on) return;
+  if (r.__danger) {
+    await Study.saveCodes(uid, key, []); codes.forEach((c) => Study.stopped(c).catch(() => {}));
+    settings.study = null; toast('Daily Study is disconnected.'); return;
+  }
   const code = Study.cleanCode(r.code);
   if (!code) { toast("That isn't a Daily Study code. Tap Copy code there, then paste it here.", 6000); return; }
+  if (codes.includes(code)) { toast('That one is already connected.'); return; }
   try { await Study.waiting(code); }
   catch (e) { toast(e.status === 404 ? "Daily Study doesn't know that code. Send an impression there first, then copy the code again." : 'Could not reach Daily Study. Check your connection and try again.', 7000); return; }
-  try { await Study.saveCode(uid, key, code); } catch (e) { toast('It could not be saved. Check your connection and try again.', 6000); return; }
-  settings.study = { on: true };
+  try { await Study.addCode(uid, key, settings, code); } catch (e) { toast('It could not be saved. Check your connection and try again.', 6000); return; }
+  Study.hello(code).catch(() => {});
   toast('Daily Study is connected.');
   await collectStudy(app);
 }
