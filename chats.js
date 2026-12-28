@@ -62,7 +62,65 @@ async function newChat(app, picked = [], groupName = '') {
 }
 
 export function mount(root, app, key, args) {
-  return key === 'chat' && args[0] ? conversation(root, app, args[0]) : list(root, app);
+  return key === 'chat' && args[0] ? conversation(root, app, args[0], args[1] || '') : list(root, app);
+}
+
+// ───────── pinned messages ─────────
+// Anyone can pin a message (a link, a song, an address, photos) to find it again easily. Pins are your own: they're
+// kept with your account (users/{uid}.pins), so they're on all your phones and nobody else sees them. Each pin keeps a
+// copy of the message, so it's still there after the chat moves on.
+const MAX_PINS = 300;
+const pinsHere = (app, chatId = null) => (app.state.pins || []).filter((p) => p.cid === app.state.cid && (!chatId || p.chat === chatId));
+const isPinned = (app, chatId, mid) => (app.state.pins || []).some((p) => p.cid === app.state.cid && p.chat === chatId && p.mid === mid);
+async function savePins(app, pins) {
+  app.state.pins = pins; app.emit();
+  await S.set(`users/${app.state.uid}`, { pins }, true);
+}
+async function togglePin(app, chatId, m) {
+  const st = app.state, all = st.pins || [];
+  try {
+    if (isPinned(app, chatId, m.id)) {
+      await savePins(app, all.filter((p) => !(p.cid === st.cid && p.chat === chatId && p.mid === m.id)));
+      toast('Unpinned.');
+      return;
+    }
+    const pin = { cid: st.cid, chat: chatId, mid: m.id, by: m.by || '', at: m.at || Date.now(), pinnedAt: Date.now(), text: String(m.text || '').slice(0, 2000),
+      media: (m.media || []).slice(0, 6).map((f) => ({ url: f.url || '', display: f.display || '', thumb: f.thumb || '', name: f.name || '', type: f.type || '', size: f.size || 0 })) };
+    await savePins(app, [pin, ...all].slice(0, MAX_PINS));
+    toast('Pinned. Find it under Pinned at the top of this chat, or in Chats.', 4500);
+  } catch (e) { toast(why("That pin didn't save.", e), 6000); }
+}
+// The pinned list: every pin in this circle (or one chat), newest first, each with its links and photos and a way back
+// to the message.
+function showPins(app, chatId = null) {
+  const st = app.state;
+  const draw = () => {
+    const list = pinsHere(app, chatId).sort((a, b) => (b.pinnedAt || 0) - (a.pinnedAt || 0));
+    if (!list.length) return `<p class="muted">Nothing pinned${chatId ? ' in this chat' : ''} yet. Press and hold a message, then tap ${icon('pin', 14)} to pin it.</p>`;
+    return `<div class="pin-list">${list.map((p) => {
+      const c = st.chats[p.chat], who = p.by === st.me ? 'You' : app.member(p.by)?.name || 'Someone';
+      const pics = (p.media || []).filter((f) => mediaKind(f) === 'image'), others = (p.media || []).filter((f) => mediaKind(f) !== 'image');
+      return `<div class="card pin-item">
+        <div class="pin-meta"><b>${esc(who)}</b>${!chatId && c ? ` · ${esc(chatTitle(app, c))}` : ''} · ${esc(when(p.at))}</div>
+        ${p.text ? `<p class="pin-text">${linkify(esc(p.text))}</p>` : ''}
+        ${pics.length ? `<div class="pin-pics">${pics.map((f) => `<a href="${esc(safeUrl(f.display || f.url))}" target="_blank" rel="noopener"><img src="${esc(safeUrl(f.thumb || f.display || f.url))}" alt="${esc(f.name)}" loading="lazy"></a>`).join('')}</div>` : ''}
+        ${others.map((f) => `<a class="pin-file" href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener">${icon(mediaKind(f) === 'video' ? 'video' : 'download', 15)} ${esc(f.name || 'File')}</a>`).join('')}
+        <div class="pin-acts"><a class="btn sm ghost" href="#/chat/${encodeURIComponent(p.chat)}/${encodeURIComponent(p.mid)}" data-goto>Show in chat</a>
+          <button type="button" class="btn sm ghost" data-unpin="${esc(p.chat)}|${esc(p.mid)}">${icon('pin', 14)} Unpin</button></div>
+      </div>`; }).join('')}</div>`;
+  };
+  return sheet({ title: chatId ? 'Pinned in this chat' : 'Pinned', submit: 'Done', fields: [], body: `<div class="pins-body">${draw()}</div>`,
+    onOpen: (form) => {
+      form.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-goto]')) { form.closest('.sheet-wrap')?.remove(); return; }
+        const u = e.target.closest('[data-unpin]');
+        if (!u) return;
+        e.preventDefault();
+        const [chat, mid] = u.dataset.unpin.split('|');
+        try { await savePins(app, (st.pins || []).filter((p) => !(p.cid === st.cid && p.chat === chat && p.mid === mid))); form.querySelector('.pins-body').innerHTML = draw(); toast('Unpinned.'); }
+        catch (er) { toast(why("That didn't save.", er), 6000); }
+      });
+    } });
 }
 
 function list(root, app) {
@@ -76,6 +134,7 @@ function list(root, app) {
         <div class="top-btns">${unreadIds.length > 1 ? `<button class="btn sm ghost" data-act="read-all">${icon('check', 15)} Mark all read</button>` : ''}
         <button class="btn sm" data-act="new-chat">${icon('plus', 15)} New</button></div></header>
       ${pushCard()}
+      ${(() => { const n = pinsHere(app).length; return n ? `<section class="block"><button type="button" class="card li pin-row" data-act="pins"><span class="sq soft">${icon('pin', 20)}</span><span class="li-main"><span class="li-title">Pinned</span><span class="li-sub">${n} saved message${n === 1 ? '' : 's'}: links, songs, photos and more</span></span>${icon('next', 18)}</button></section>` : ''; })()}
       ${app.otherUnread().map((o) => `<section class="block"><button class="card li other-circle" data-other="${esc(o.cid)}"><span class="sq soft">${icon('family', 20)}</span><span class="li-main"><span class="li-title">New messages in ${esc(o.name)}</span><span class="li-sub">Tap to go to that family circle</span></span><i class="unread" aria-hidden="true"></i></button></section>`).join('')}
       <section class="block"><div class="card list">
         ${rows.map((c) => {
@@ -91,7 +150,7 @@ function list(root, app) {
           </a>`;
         }).join('')}
       </div></section>
-      <p class="hint center">Tap New to message one person or start a group. You can also tap a circle on the Family tab.</p>`;
+      <p class="hint center">Tap New to message one person or start a group. You can also tap a circle on the Family tab. To keep a message handy, press and hold it, then tap ${icon('pin', 13)} Pin.</p>`;
     if (html === drawn) return;
     drawn = html;
     root.innerHTML = html;
@@ -101,6 +160,7 @@ function list(root, app) {
       await newChat(app);
       return;
     }
+    if (e.target.closest('[data-act="pins"]')) { showPins(app); return; }
     if (e.target.closest('[data-act="read-all"]')) {
       // Clears every unread dot (and the number on the Home Screen icon) in one tap.
       const ids = app.chatList().filter((c) => c.lastBy && c.lastBy !== st.me && (c.lastAt || 0) > (c.reads?.[st.me] || 0)).map((c) => c.id);
@@ -121,7 +181,7 @@ function list(root, app) {
   return { destroy: () => { off(); root.removeEventListener('click', onClick); } };
 }
 
-function conversation(root, app, chatId) {
+function conversation(root, app, chatId, jumpTo = '') {
   const st = app.state;
   let msgs = [];
   let files = [];
@@ -132,6 +192,7 @@ function conversation(root, app, chatId) {
       <header class="convo-head">
         <a class="icon-btn" href="#/family" data-home aria-label="Back to Our Family">${icon('back')}</a>
         <div class="convo-title"><b id="ct"></b><small id="cs"></small></div>
+        <button type="button" class="icon-btn pin-btn" id="pins" hidden></button>
         <button type="button" class="icon-btn" id="mute"></button>
       </header>
       <div class="chat-note" id="note" hidden></div>
@@ -163,6 +224,8 @@ function conversation(root, app, chatId) {
     const everybody = Object.values(st.members);
     const names = c.kind === 'everyone' ? `All ${everybody.length} people in ${st.circle?.name || 'this circle'}` : listJoin((c.memberIds || []).map((id) => (id === st.me ? 'You' : app.member(id)?.name)).filter(Boolean));
     root.querySelector('#cs').textContent = names;
+    const pb = root.querySelector('#pins'), np = pinsHere(app, chatId).length;
+    pb.hidden = !np; pb.innerHTML = `${icon('pin', 18)}<b>${np}</b>`; pb.setAttribute('aria-label', `Pinned in this chat: ${np}`);
     const mb = root.querySelector('#mute'), m = isMuted(app, chatId);
     mb.innerHTML = icon(m ? 'belloff' : 'bell', 20);
     mb.setAttribute('aria-label', m ? 'Muted. Tap to get notifications for this chat again' : 'Mute notifications for this chat');
@@ -204,6 +267,7 @@ function conversation(root, app, chatId) {
     catch (e) { toast(why("That setting didn't save.", e), 6000); }
   };
   // Muting asks first: the bell is easy to tap by mistake, and it stops this chat's notifications on every device.
+  root.querySelector('#pins').addEventListener('click', () => showPins(app, chatId));
   root.querySelector('#mute').addEventListener('click', async () => {
     if (isMuted(app, chatId)) { setMuted(false); return; }
     if (await confirmBox('Turn off notifications for this chat?', "You'll still get the messages, but your phone won't tell you about new ones.", 'Turn off')) setMuted(true);
@@ -243,10 +307,10 @@ function conversation(root, app, chatId) {
       const gap = !prev || m.at - prev.at > 3600000;
       prev = m;
       return `${gap ? `<div class="stamp">${esc(when(m.at))}</div>` : ''}
-      <div class="msg ${mine ? 'mine' : ''}" data-mid="${esc(m.id)}">
+      <div class="msg ${mine ? 'mine' : ''} ${isPinned(app, chatId, m.id) ? 'pinned' : ''}" data-mid="${esc(m.id)}">
         ${!mine ? (showWho ? face(who || { name: '?' }, 'sm') : '<span class="face-gap"></span>') : ''}
         <div class="bubble-wrap">${showWho ? `<small class="who">${esc(who?.name || '')}</small>` : ''}
-          <div class="bubble">${m.text ? `<p>${linkify(esc(m.text))}</p>` : ''}${media(m)}</div>${reacts(m)}</div>
+          <div class="bubble">${isPinned(app, chatId, m.id) ? `<span class="pin-mark" aria-label="Pinned">${icon('pin', 12)}</span>` : ''}${m.text ? `<p>${linkify(esc(m.text))}</p>` : ''}${media(m)}</div>${reacts(m)}</div>
       </div>`;
     }).join('') + sendingHTML() : (sendingHTML() || '<p class="hint center pad">Say hello. Messages stay here for the family.</p>');
     const back = anchorId && box.querySelector(`.msg[data-mid="${CSS.escape(anchorId)}"]`);
@@ -330,6 +394,7 @@ function conversation(root, app, chatId) {
     wrap.className = 'react-wrap';
     wrap.innerHTML = `<div class="react-bar" role="menu" aria-label="React to this message">
       ${REACTIONS.map((e) => `<button type="button" role="menuitem" data-emo="${e}" class="${m.reactions?.[st.me] === e ? 'on' : ''}" aria-label="React ${e}">${e}</button>`).join('')}
+      <button type="button" role="menuitem" class="copy ${isPinned(app, chatId, id) ? 'on' : ''}" data-pin aria-label="${isPinned(app, chatId, id) ? 'Unpin this message' : 'Pin this message'}">${icon('pin', 18)}</button>
       ${m.text ? `<button type="button" role="menuitem" class="copy" data-copy aria-label="Copy text">${icon('copy', 18)}</button>` : ''}
       ${m.by === st.me ? `<button type="button" role="menuitem" class="copy del" data-del aria-label="Delete this message">${icon('trash', 18)}</button>` : ''}
     </div>`;
@@ -343,6 +408,7 @@ function conversation(root, app, chatId) {
       if (b?.dataset.emo) react(id, b.dataset.emo);
       if (b?.hasAttribute('data-copy')) { try { await navigator.clipboard.writeText(m.text); toast('Copied.'); } catch (er) { toast("Couldn't copy on this phone."); } }
       closeBar();
+      if (b?.hasAttribute('data-pin')) { await togglePin(app, chatId, m); renderMsgs(); }
       if (b?.hasAttribute('data-del')) removeMsg(m);
     });
     bar.querySelector('button')?.focus({ preventScroll: true });
@@ -387,8 +453,17 @@ function conversation(root, app, chatId) {
   const listen = () => {
     unsub();
     unsub = S.watchColl(...query(), (rows) => {
-      msgs = rows.reverse(); loadingOlder = false; renderMsgs(); markRead();
+      msgs = rows.reverse(); loadingOlder = false; renderMsgs(); markRead(); jump();
     });
+  };
+  // Opened from a pin: find that message (loading older ones if needed), scroll to it and light it up.
+  let want = jumpTo;
+  const jump = () => {
+    if (!want) return;
+    const el = box.querySelector(`.msg[data-mid="${CSS.escape(want)}"]`);
+    if (el) { want = ''; el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2200); return; }
+    if (msgs.length >= shown && shown < 1200) { loadingOlder = true; shown += PAGE * 3; listen(); }
+    else { want = ''; toast('That message is no longer in the chat. Its copy is still in your pins.', 6000); }
   };
   const last = S.lastColl(...query());
   if (last?.length) { msgs = last.reverse(); renderMsgs(); } // opened before: show it at once
@@ -400,7 +475,8 @@ function conversation(root, app, chatId) {
     if (loadingOlder || box.scrollTop > 150 || msgs.length < shown) return;
     loadingOlder = true; shown += PAGE; listen();
   }, { passive: true });
-  const off = app.on(() => { head(); markRead(); });
+  let pinKey = pinsHere(app, chatId).map((x) => x.mid).join();
+  const off = app.on(() => { head(); markRead(); const k = pinsHere(app, chatId).map((x) => x.mid).join(); if (k !== pinKey) { pinKey = k; renderMsgs(); } });
   head();
   return { destroy: () => { unsub(); off(); closeBar(); document.removeEventListener('visibilitychange', onShow); } };
 }

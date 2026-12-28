@@ -9,7 +9,7 @@ import { today } from './dates.js';
 // ───────────── shared app state ─────────────
 const state = {
   uid: null, cid: null, circle: null, access: null, me: null,
-  members: {}, households: [], events: [], chats: {}, prefs: {}, ready: false,
+  members: {}, households: [], events: [], chats: {}, prefs: {}, pins: [], ready: false,
   others: {}, // your other circles: { cid: { name, me, chats } }, so new messages there show here too
   billingOn: false, // plans switched on by the owner (config/billing)
 };
@@ -561,7 +561,7 @@ function startCircle(cid, haveSnap, ready) {
   subs.push(S.watchDoc(`circles/${cid}/chats/everyone`, (c) => { if (c) { state.chats.everyone = c; noticeNew([c]); } changed(); }));
   // Role changes (made an organizer, or stepped down) show up without reopening the app.
   subs.push(S.watchDoc(`circles/${cid}/access/${state.uid}`, (a) => { if (a && a.role !== state.access?.role) { state.access = a; changed(); } }));
-  subs.push(S.watchDoc(`users/${state.uid}`, (u) => { state.prefs = u?.prefs || {}; document.body.classList.toggle('no-journal', state.prefs.journal === false); changed(); watchOthers(u?.circles || []); }));
+  subs.push(S.watchDoc(`users/${state.uid}`, (u) => { state.prefs = u?.prefs || {}; state.pins = Array.isArray(u?.pins) ? u.pins : []; document.body.classList.toggle('no-journal', state.prefs.journal === false); changed(); watchOthers(u?.circles || []); }));
   subs.push(S.watchDoc('config/billing', (b) => { state.billingOn = !!b?.on; changed(); }));
   if (haveSnap) maybeReady();
 }
