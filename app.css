@@ -194,7 +194,7 @@ body[data-view="chat"] .tabbar { display: none; }
 .msg.mine .bubble { background: var(--tint); color: var(--on-tint); }
 .bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .media { margin-top: 6px; }
-.media img, .media video { border-radius: 12px; max-height: 320px; width: auto; }
+.media img, .media video { border-radius: 12px; max-height: 320px; max-width: 100%; width: auto; height: auto; }
 .dl { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-caption1); font-weight: var(--weight-semibold); margin-top: 4px; color: inherit; opacity: .85; }
 .chat-note { flex: none; padding: 8px var(--space-4); font-size: var(--text-footnote); line-height: var(--lh-footnote); color: var(--label-secondary); background: var(--bg-secondary); border-bottom: 0.5px solid var(--separator); }
 .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

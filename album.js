@@ -623,7 +623,7 @@ async function removeItem(here, p, m, getMine) {
 
 // Full-screen viewer: swipe or use arrows to move through the album; download the original.
 // onDelete(item) (album creator and circle owners only) shows a Delete button; it resolves true once deleted.
-function viewer(list, start, onDelete = null) {
+export function viewer(list, start, onDelete = null) {
   const items = [...list];
   let i = start;
   const el = document.createElement('div');

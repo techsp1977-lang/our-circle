@@ -4,6 +4,7 @@ import { esc, icon, face, toast, fmtSize, listJoin, names, safeUrl, mediaKind, h
 import { ago } from './dates.js';
 import { pausedText } from './plans.js';
 import { pushCard, pushCardClick, clearNotice } from './push.js';
+import { viewer } from './album.js';
 
 // Reactions on a message: one per person (tap another to change it, the same one again to remove it).
 // The security rules accept only these, so keep the two lists the same.
@@ -273,11 +274,11 @@ function conversation(root, app, chatId, jumpTo = '') {
     if (await confirmBox('Turn off notifications for this chat?', "You'll still get the messages, but your phone won't tell you about new ones.", 'Turn off')) setMuted(true);
   });
 
-  const media = (m) => (m.media || []).map((f) => {
+  const media = (m) => (m.media || []).map((f, n) => {
     const kind = mediaKind(f), isImg = kind === 'image', isVid = kind === 'video';
     const url = safeUrl(f.url), view = safeUrl(f.display || f.url), small = safeUrl(f.thumb || f.display || f.url);
     return `<div class="media">
-      ${isImg ? `<a href="${esc(view)}" target="_blank" rel="noopener"><img src="${esc(small)}" alt="${esc(f.name)}" loading="lazy" decoding="async"${f.w ? ` width="${+f.w}" height="${+f.h}"` : ''}></a>` : ''}
+      ${isImg ? `<a href="${esc(view)}" target="_blank" rel="noopener" data-view="${n}"><img src="${esc(small)}" alt="${esc(f.name)}" draggable="false" loading="lazy" decoding="async"${f.w ? ` width="${+f.w}" height="${+f.h}"` : ''}></a>` : ''}
       ${isVid ? `<video src="${esc(url)}" controls playsinline preload="metadata"></video>` : ''}
       ${!isImg && !isVid ? `<span class="file">${esc(f.name)}</span>` : ''}
       <a class="dl" href="${esc(url)}" download="${esc(f.name)}" target="_blank" rel="noopener">${icon('download', 14)} Original · ${fmtSize(f.size)}</a>
@@ -414,13 +415,13 @@ function conversation(root, app, chatId, jumpTo = '') {
     bar.querySelector('button')?.focus({ preventScroll: true });
     wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBar(); });
   };
-  let press = null, lastTap = { id: null, at: 0 };
+  let press = null, held = 0, lastTap = { id: null, at: 0 };
   const cancelPress = () => { if (press) { clearTimeout(press.timer); press = null; } };
   box.addEventListener('pointerdown', (e) => {
     const b = e.target.closest('.bubble');
     if (!b || e.button > 0 || e.target.closest('video, .dl')) return;
     const id = b.closest('[data-mid]')?.dataset.mid;
-    press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { press = null; openBar(id, b); }, 430) };
+    press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { press = null; held = Date.now(); openBar(id, b); }, 430) };
   });
   box.addEventListener('pointermove', (e) => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelPress(); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => box.addEventListener(t, cancelPress));
@@ -433,6 +434,16 @@ function conversation(root, app, chatId, jumpTo = '') {
   box.addEventListener('click', (e) => {
     const who = e.target.closest('[data-reacts]');
     if (who) { showWho(who.dataset.reacts); return; }
+    // A photo opens full screen inside the app, fitted to the phone (pinch to zoom), not in a browser tab.
+    const pic = e.target.closest('[data-view]');
+    if (pic) {
+      if (Date.now() - held < 800) { e.preventDefault(); return; } // that was a press-and-hold, not a tap
+      const m = msgs.find((x) => x.id === pic.closest('[data-mid]')?.dataset.mid);
+      const all = (m?.media || []).map((f, n) => [f, n]).filter(([f]) => mediaKind(f) === 'image');
+      const at = all.findIndex(([, n]) => n === +pic.dataset.view);
+      if (at >= 0) { e.preventDefault(); viewer(all.map(([f]) => f), at); }
+      return;
+    }
     const b = e.target.closest('.bubble');
     if (!b || e.target.closest('.media')) return;
     const id = b.closest('[data-mid]')?.dataset.mid, now = Date.now();
@@ -478,5 +489,5 @@ function conversation(root, app, chatId, jumpTo = '') {
   let pinKey = pinsHere(app, chatId).map((x) => x.mid).join();
   const off = app.on(() => { head(); markRead(); const k = pinsHere(app, chatId).map((x) => x.mid).join(); if (k !== pinKey) { pinKey = k; renderMsgs(); } });
   head();
-  return { destroy: () => { unsub(); off(); closeBar(); document.removeEventListener('visibilitychange', onShow); } };
+  return { destroy: () => { unsub(); off(); closeBar(); document.querySelector('.viewer')?.remove(); document.removeEventListener('visibilitychange', onShow); } };
 }
